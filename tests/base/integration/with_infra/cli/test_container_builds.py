@@ -21,6 +21,10 @@ from app.base.main.cli.container import build_cli_container, close_cli_container
 _PLACEHOLDER_USERNAME = "placeholder-user"
 _PLACEHOLDER_PASSWORD = "placeholder-password"
 
+# The CLI builds every admin command without a web request
+# (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D3.AD.J4.A1")
+
 
 @pytest.fixture
 async def it_cli_container() -> AsyncIterator[AsyncContainer]:

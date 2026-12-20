@@ -23,6 +23,11 @@ from tests.base.unit.core.common.authorization.factories import create_current_u
 from tests.base.unit.core.common.services.factories import create_user, create_user_service
 from tests.base.unit.core.common.services.stubs import StubPasswordHasher
 
+# Editing my own profile (docs/plans/user-stories/account-user-stories.md), which is also how a user
+# corrects their personal information under POPIA s24 (SEC.D5.US.J1.A2,
+# docs/plans/user-stories/17-security-user-stories.md; docs/plans/17-security.md, Step 5c).
+pytestmark = [pytest.mark.story("USR.D2.US.J3.A2"), pytest.mark.story("SEC.D5.US.J1.A2")]
+
 # UpdateOwnProfile (docs/plans/10-profile-editing.md, Step 3): a logged-in user
 # edits their own username, email, phone number and description. It lives
 # beside the original author's ChangePassword, the same kind of operation: your

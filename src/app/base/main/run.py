@@ -11,27 +11,35 @@ from app.base.main.config.loader import (
     load_app_settings,
     load_celery_settings,
     load_cookie_settings,
+    load_csrf_settings,
     load_email_settings,
     load_jwt_settings,
     load_organization_settings,
     load_password_hasher_settings,
+    load_password_reset_settings,
     load_postgres_settings,
+    load_rate_limit_settings,
     load_redis_settings,
     load_session_settings,
     load_sqla_settings,
 )
+from app.base.main.config.session_cookie import session_cookie_name
 from app.base.main.config.settings import (
     AlertSettings,
     AppSettings,
     CelerySettings,
     CookieSettings,
+    CsrfSettings,
     JwtSettings,
     PasswordHasherSettings,
+    PasswordResetSettings,
     PostgresSettings,
+    RateLimitSettings,
     RedisSettings,
     SessionSettings,
     SqlaSettings,
 )
+from app.base.main.csrf import CsrfDocumentedFastAPI, setup_csrf
 from app.base.main.ioc.provider_registry import get_providers
 from app.base.main.modules import UNITS, TableMapping, Unit, collect_routers, collect_table_mappings
 from app.base.main.setup import setup_global_exception_handlers, setup_logging, setup_metrics, setup_middlewares
@@ -75,6 +83,9 @@ def make_app(  # noqa: C901 -- new alert_settings branch pushed this past the co
     celery_settings: CelerySettings | None = None,
     alert_settings: AlertSettings | None = None,
     organization_settings: OrganizationSettings | None = None,
+    rate_limit_settings: RateLimitSettings | None = None,
+    csrf_settings: CsrfSettings | None = None,
+    password_reset_settings: PasswordResetSettings | None = None,
 ) -> FastAPI:
     """Pass providers to override existing ones for testing."""
     if app_settings is None:
@@ -105,11 +116,22 @@ def make_app(  # noqa: C901 -- new alert_settings branch pushed this past the co
     # Organizations (docs/plans/9-organizations.md): the invitation TTL.
     if organization_settings is None:
         organization_settings = load_organization_settings()
+    # The abuse limits (docs/plans/17-security.md, D1; Decision 33).
+    if rate_limit_settings is None:
+        rate_limit_settings = load_rate_limit_settings()
+    # The CSRF check's switch (docs/plans/17-security.md, Step 2c; Decision 55).
+    if csrf_settings is None:
+        csrf_settings = load_csrf_settings()
+    # The password reset's link page and lifetime (docs/plans/17-security.md, Step 4b).
+    if password_reset_settings is None:
+        password_reset_settings = load_password_reset_settings()
 
     # /openapi.json stays reachable regardless (e.g. to import the schema
     # into Postman/Insomnia) -- only the interactive HTML pages are dev-only.
     docs_reachable = app_settings.ENVIRONMENT == "development"
-    app = FastAPI(
+    # FastAPI plus the CSRF header in its OpenAPI document, for Swagger UI (docs/plans/17-security.md,
+    # Decision 58).
+    app = CsrfDocumentedFastAPI(
         debug=app_settings.DEBUG_MODE,
         title=app_settings.SERVICE_NAME,
         version=app_settings.VERSION,
@@ -135,19 +157,33 @@ def make_app(  # noqa: C901 -- new alert_settings branch pushed this past the co
             CelerySettings: celery_settings,
             AlertSettings: alert_settings,
             OrganizationSettings: organization_settings,
+            RateLimitSettings: rate_limit_settings,
+            PasswordResetSettings: password_reset_settings,
         },
     )
     setup_dishka(container, app)
     setup_middlewares(app, cookie_settings)
+    # The CSRF check and its token route (docs/plans/17-security.md, Step 2c; SEC.D2.AT.J1.A2),
+    # added just after the session cookie's middleware so it sits right outside it (Decision 56).
+    setup_csrf(
+        app,
+        csrf_settings=csrf_settings,
+        cookie_settings=cookie_settings,
+        jwt_settings=jwt_settings,
+        password_hasher_settings=password_hasher_settings,
+    )
     setup_metrics(app, service_name=app_settings.SERVICE_NAME)
     setup_global_exception_handlers(app, alert_settings=alert_settings)
+    # `__Host-` in front when the cookie is Secure (docs/plans/17-security.md, Decision 52), the
+    # same name the cookie middleware sets, so the routes' cookie scheme reads what was set.
+    cookie_name = session_cookie_name(cookie_settings)
     app.include_router(
         make_fastapi_root_router(
             debug_mode=app_settings.DEBUG_MODE,
-            cookie_name=cookie_settings.NAME,
+            cookie_name=cookie_name,
             # Each registered unit's private routers (plan 16, "The registry"),
             # so an app built without a unit serves none of its routes.
-            module_routers=collect_routers(unit.make_web_routers(cookie_name=cookie_settings.NAME) for unit in units),
+            module_routers=collect_routers(unit.make_web_routers(cookie_name=cookie_name) for unit in units),
         )
     )
     return app

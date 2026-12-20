@@ -3,6 +3,10 @@ import pytest
 from app.base.core.common.exceptions import BusinessTypeError
 from app.base.core.common.value_objects.description import Description
 
+# A user's description is edited on their profile (docs/plans/user-stories/account-user-stories.md);
+# an organization's description is covered by the Organizations stories' own tests.
+pytestmark = pytest.mark.story("USR.D2.US.J3.A2")
+
 # Free-text prose describing an organization (and, in plan 10, a user).
 # Surrounding whitespace is trimmed, and the result must be 1..MAX_LEN
 # characters: an organization must always explain itself, so an empty

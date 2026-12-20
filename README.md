@@ -2,9 +2,9 @@
 
 > **This README is just a quick-start summary, not the full guide.** For the complete walkthrough — the DDD/Clean Architecture explanation, every use case traced end-to-end with diagrams, configuration/deployment reference, and more — see the self-hosted documentation wiki under [`docs/wiki/`](docs/wiki/). Run `make wiki` (or `make upd`, which starts it alongside everything else) and open **http://localhost:8001** (`WIKI_PORT` in `env.example`).
 
-> **AI agents: at the start of every session, and whenever the human asks to resume a conversation, read [`humans.md`](humans.md) first.** It is the human maintainer's own account of how they learn and think, and why their attention is the bottleneck this whole way of working is built around.
+> **AI agents: at the start of every session, and whenever the human asks to resume a conversation, read [`HUMANS.md`](HUMANS.md) first.** It is the human maintainer's own account of how they learn and think, and why their attention is the bottleneck this whole way of working is built around.
 
-> **AI agents: read [`agents.md`](agents.md) before doing anything in this repository.** It is the single source of truth for how work is done here (TDD, permissions, verification commands, commits), and its rules override an agent's defaults.
+> **AI agents: read [`AGENTS.md`](AGENTS.md) before doing anything in this repository.** It is the single source of truth for how work is done here (TDD, permissions, verification commands, commits), and its rules override an agent's defaults.
 
 Stay tuned. Refactor in progress, see [`legacy-2025`](https://github.com/ivan-borovets/fastapi-clean-example/tree/legacy-2025) branch for architecture docs
 
@@ -21,6 +21,7 @@ TODO:
 - [x] Add observability: structured logging, Prometheus metrics, Grafana dashboards, Loki/Promtail log aggregation, and email alerting on unhandled errors (see `docs/plans/2-observability.md`)
 - [ ] Increase test coverage: several `core/commands`/`core/queries` files still have 0% unit coverage (exercised only at the integration level) — see `docs/plans/0-production-readiness-roadmap.md`
 - [ ] Add automated coverage gating so a new, untested file/function in `core`/`inbound`/`outbound` fails CI instead of shipping unnoticed (`diff-cover`, or self-hosted SonarQube for an ongoing dashboard) — see `docs/plans/0-production-readiness-roadmap.md`
+- [ ] Harden the CI workflow: pin each GitHub Action to its commit and declare `permissions: contents: read` — see `docs/plans/0-production-readiness-roadmap.md`
 - [x] Move the remaining hardcoded container host ports (`prometheus`, `grafana`, `loki`, `adminer`) into `env.example`/`.secrets`, matching how the other five services already work
 - [x] Make dev-only tooling (`grafana`, `prometheus`, `loki`, `promtail`, `adminer`, and — when Celery is enabled — `flower`, `redis-commander`) conditional on `ENVIRONMENT` (must be exactly `development` or `production`, validated), and stop hardcoding `ENVIRONMENT=development` as a Docker build arg
 - [x] Gate Swagger UI (`/docs`, `/redoc`) behind `ENVIRONMENT=development`; `/openapi.json` stays reachable in both, e.g. for importing the schema into Postman/Insomnia
@@ -29,11 +30,12 @@ TODO:
 - [x] Wiki: generate the dependency-graph and complexity diagrams from real code (`grimp`/`radon`) instead of hand-drawing them, so they can't drift stale — see `docs/plans/5-self-hosted-docs-wiki.md`'s Steps 2/3/5
 - [x] Add an inbound CLI (`src/app/base/main/cli/`, `python -m app.base.main.cli` / `make cli args="..."`) so core commands/queries can be invoked directly from a terminal script for cron jobs, data seeding, and admin/ops actions, bypassing HTTP entirely — see `docs/plans/6-inbound-cli.md`
 - [x] Add a public-facing API with API-key authentication (issue/list/revoke keys, usage stats, shared `GetOwnProfile`), mounted at `/public` alongside the private app — see `docs/plans/8-public-api-key-auth.md`
-- [ ] Mount `GET /debug/test-error/` only in `development` (it's reachable in production today) -- see `docs/plans/0-production-readiness-roadmap.md`
-- [ ] Investigate a possible username-enumeration leak in the inbound CLI (a rule-breaking password for an existing username may get a different message than for an unknown one) -- see `docs/plans/0-production-readiness-roadmap.md`
+- [x] ~~Mount `GET /debug/test-error/` only in `development` (it's reachable in production today)~~ Deleted in plan 17; the development-only `/http_error/` tests alerting -- see `docs/plans/0-production-readiness-roadmap.md`
+- [x] ~~Investigate a possible username-enumeration leak in the inbound CLI (a rule-breaking password for an existing username may get a different message than for an unknown one)~~ Confirmed and fixed in plan 17: the password rules come first, and an unknown username costs the same password work -- see `docs/plans/0-production-readiness-roadmap.md`
 - [ ] Investigate why `docker compose down`/`stop` can fail to remove `worker`/`redis` at all (confirmed in `make test-docker`'s teardown, only `docker kill` recovers it) — see `docs/plans/0-production-readiness-roadmap.md`
 - [ ] Find why `make upd` on a fresh database fails with `db_pg is unhealthy` until it's run a second time — see `docs/plans/0-production-readiness-roadmap.md`
-- [ ] Harden for production use: password policy, rate limiting, secrets management, TLS, backups, a real deploy pipeline, self-service password reset, email verification, and more — full prioritized backlog in `docs/plans/0-production-readiness-roadmap.md`
+- [x] Security plan (done in v0.21.0): rate limits, CSRF protection, security headers, password reset by email, account deletion and data export, and a check that refuses unsafe production settings — see `docs/plans/17-security.md`
+- [ ] Harden for production use, what's left: secrets management, TLS, backups, a real deploy pipeline, email verification, and more — full prioritized backlog in `docs/plans/0-production-readiness-roadmap.md`
 - [x] Add an organizations/multi-tenancy bounded context (`Organization`/`OrganizationMembership`, `OWNER`/`ADMIN`/`MEMBER` roles, expiring invitations with an invitation email, shared membership-based authorization) — see `docs/plans/9-organizations.md`
 - [ ] Enforce Postgres Row-Level Security on organization-owned tables (needs the app to connect as a non-superuser database role first), parked on 2026-10-21, part-built on the branch `wip/row-level-security` -- see `docs/plans/0-production-readiness-roadmap.md`
 - [ ] Add cross-organization staff access (read every organization, correct named fields, explicit staff grants), split out of the RLS plan to follow it -- see `docs/plans/0-production-readiness-roadmap.md`
@@ -101,7 +103,7 @@ make test-docker
 
 Test (one integration file)
 ```shell
-make test-docker-file path=tests/base/integration/with_infra/organizations/test_organization_lists.py
+make test-docker-file path=tests/modules/organizations/integration/with_infra/test_organization_lists.py
 ```
 *Runs just that file (or directory) against the same throwaway Postgres/Redis stack as `make test-docker`, in about a minute instead of the full suite. For quick red/green cycles; no coverage report. Run the full `make test-docker` before committing.*
 
@@ -128,7 +130,7 @@ Adminer is included in the docker-compose stack and starts automatically with `m
 
 ### Observability (Prometheus, Grafana, Loki)
 
-**Requires `ENVIRONMENT=development`** — none of Prometheus, Grafana, Loki, or Promtail start in `production`; neither Prometheus nor Loki has built-in authentication, so this stack isn't meant to run unattended on a real deployment. The app's own `/metrics` endpoint stays reachable regardless of `ENVIRONMENT` — it's just that nothing here is running to scrape/store/visualize it in `production`.
+**Requires `ENVIRONMENT=development`** — none of Prometheus, Grafana, Loki, or Promtail start in `production`; neither Prometheus nor Loki has built-in authentication, so this stack isn't meant to run unattended on a real deployment. The app's own `/metrics` endpoint stays reachable regardless of `ENVIRONMENT` — it's just that nothing here is running to scrape/store/visualize it in `production`. With `METRICS_TOKEN` set (production refuses to start without one), `/metrics` answers only a request carrying `Authorization: Bearer <token>`, which Prometheus sends from its scrape config, and anyone else gets a 404; it's empty in development, so the local Prometheus reads it as before (`docs/plans/17-security.md`, Decision 65).
 
 **What Each Tool Does:**
 - **Prometheus**: Time-series database that scrapes and stores metrics from the `/metrics` endpoint every 15 seconds. Provides raw metric data, query language (PromQL), and alerting capabilities.
@@ -187,7 +189,7 @@ git commit -m "feat(scope): brief description (vX.Y.Z)"
 Common prefixes: `feat`, `fix`, `chore`, `docs`, `refactor`, `test`
 
 **3. Push the branch**
-The pre-push hook runs the full integration suite (`make test-docker`, about 10 minutes) before anything is sent. `-u` links the local branch to its GitHub copy, so `gh pr create` finds it.
+The pre-push hook runs the full integration suite (`make test-docker`, about 25 minutes) before anything is sent. `-u` links the local branch to its GitHub copy, so `gh pr create` finds it.
 ```shell
 git push -u origin feature/<short-description>
 ```

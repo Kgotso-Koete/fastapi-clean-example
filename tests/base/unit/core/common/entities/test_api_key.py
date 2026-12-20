@@ -1,6 +1,8 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import pytest
+
 from app.base.core.common.entities.api_key import ApiKey, ApiKeyHash, ApiKeyId
 from app.base.core.common.entities.types_ import UserId
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
@@ -32,12 +34,17 @@ def _create_api_key(
     )
 
 
+# The story markers below: revoking serves revoking a key, expiry serves calling the
+# API with one, and usage serves seeing a key's usage
+# (docs/plans/user-stories/account-user-stories.md).
+@pytest.mark.story("USR.D3.IN.J1.A6")
 def test_new_key_is_not_revoked() -> None:
     sut = _create_api_key()
 
     assert sut.is_revoked is False
 
 
+@pytest.mark.story("USR.D3.IN.J1.A6")
 def test_revoke_marks_the_key_as_revoked() -> None:
     sut = _create_api_key()
     now = UtcDatetime(datetime(2026, 6, 1, tzinfo=UTC))
@@ -48,6 +55,7 @@ def test_revoke_marks_the_key_as_revoked() -> None:
     assert sut.revoked_at == now
 
 
+@pytest.mark.story("USR.D3.IN.J1.A3")
 def test_is_expired_is_false_before_the_expiry_instant() -> None:
     expires_at = datetime(2026, 2, 1, tzinfo=UTC)
     sut = _create_api_key(expires_at=expires_at)
@@ -56,6 +64,7 @@ def test_is_expired_is_false_before_the_expiry_instant() -> None:
     assert sut.is_expired(just_before) is False
 
 
+@pytest.mark.story("USR.D3.IN.J1.A3")
 def test_is_expired_is_true_exactly_at_the_expiry_instant() -> None:
     # Boundary is inclusive: a key must not still be usable at the exact
     # instant it expires.
@@ -66,6 +75,7 @@ def test_is_expired_is_true_exactly_at_the_expiry_instant() -> None:
     assert sut.is_expired(at_expiry) is True
 
 
+@pytest.mark.story("USR.D3.IN.J1.A3")
 def test_is_expired_is_true_after_the_expiry_instant() -> None:
     expires_at = datetime(2026, 2, 1, tzinfo=UTC)
     sut = _create_api_key(expires_at=expires_at)
@@ -80,6 +90,7 @@ def test_is_expired_is_true_after_the_expiry_instant() -> None:
 # a domain event.
 
 
+@pytest.mark.story("USR.D3.IN.J1.A5")
 def test_new_key_has_no_recorded_usage() -> None:
     sut = _create_api_key()
 
@@ -87,6 +98,7 @@ def test_new_key_has_no_recorded_usage() -> None:
     assert sut.last_used_at is None
 
 
+@pytest.mark.story("USR.D3.IN.J1.A5")
 def test_record_use_increments_use_count_and_sets_last_used_at() -> None:
     sut = _create_api_key()
     now = UtcDatetime(datetime(2026, 3, 1, tzinfo=UTC))
@@ -97,6 +109,7 @@ def test_record_use_increments_use_count_and_sets_last_used_at() -> None:
     assert sut.last_used_at == now
 
 
+@pytest.mark.story("USR.D3.IN.J1.A5")
 def test_record_use_called_twice_increments_to_two_and_updates_last_used_at_to_the_second_call() -> None:
     sut = _create_api_key()
     first_use = UtcDatetime(datetime(2026, 3, 1, tzinfo=UTC))

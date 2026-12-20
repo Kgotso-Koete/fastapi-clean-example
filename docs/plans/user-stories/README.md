@@ -1,6 +1,6 @@
 # User stories
 
-User stories are the north star of every feature's design: what each actor can do, and where each story stands. Each feature has one stories file here, named after its plan in `docs/plans/`, and the plan links to it rather than copying it. The rules are in `agents.md`, section 6.1.
+User stories are the north star of every feature's design: what each actor can do, and where each story stands. Each feature has one stories file here, named after its plan in `docs/plans/`, and the plan links to it rather than copying it. The rules are in `AGENTS.md`, section 6.1.
 
 The first stories file, Organizations, was written on 2026-11-15, after that feature was built. It is also the template for every future stories file.
 
@@ -19,4 +19,6 @@ Keep doing this even when every story has all its tests and no red shows, as in 
 Every story ID starts with its feature's code, so IDs stay unique across features (`ORG.D2.US.J3.A2`). Pick a new feature's code from letters not listed here, and add it when its stories file is created. A code never changes.
 
 - `ORG`: Organizations (multi-tenancy). Stories: [`9-organizations-user-stories.md`](9-organizations-user-stories.md). Plan: [`9-organizations.md`](../9-organizations.md).
-- `SEC`: Security. Stories: [`17-security-user-stories.md`](17-security-user-stories.md). Plan: [`17-security.md`](../17-security.md). The first stories file with threat-model rows, a Threat column and deferred rows (`agents.md` 6.1).
+- `SEC`: Security. Stories: [`17-security-user-stories.md`](17-security-user-stories.md). Plan: [`17-security.md`](../17-security.md). The first stories file with threat-model rows, a Threat column and deferred rows (`AGENTS.md` 6.1).
+- `USR`: Accounts (signing up, logging in, the profile, the password, API keys). Stories: [`account-user-stories.md`](account-user-stories.md). No plan of its own: written on 2026-12-09, after the features were built by the original author and plans 1, 7, 8 and 10, so it's named after its subject, not a plan.
+- `ADM`: Administration (managing other people's accounts, over HTTP and the CLI). Stories: [`admin-user-stories.md`](admin-user-stories.md). No plan of its own: written on 2026-12-09, after the features were built by the original author and plans 6 and 10.

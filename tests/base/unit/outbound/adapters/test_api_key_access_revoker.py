@@ -8,6 +8,9 @@ from app.base.core.common.entities.api_key import ApiKey, ApiKeyHash, ApiKeyId
 from app.base.core.common.entities.types_ import UserId
 from app.base.outbound.adapters.api_key_access_revoker import ApiKeyAccessRevoker
 
+# A deactivated account's keys are revoked (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D1.AD.J2.A1")
+
 
 class FakeApiKeyRepository(ApiKeyRepository):
     """Appends to a shared call_log so the test can assert

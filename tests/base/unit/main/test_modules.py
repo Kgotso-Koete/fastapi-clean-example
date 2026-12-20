@@ -9,8 +9,12 @@ from fastapi import APIRouter, FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.core.common.entities.types_ import UserId
+from app.base.core.common.events.account_deleted import AccountDeletedEvent
 from app.base.core.common.events.domain_event import DomainEvent
+from app.base.core.common.events.password_changed import PasswordChangedEvent
+from app.base.core.common.events.password_reset_requested import PasswordResetRequestedEvent
 from app.base.core.common.events.user_registered import UserRegisteredEvent
+from app.base.core.common.ports.account_deletion_participant import AccountDeletionParticipant
 from app.base.core.common.ports.event_handler import EventHandler
 from app.base.main.cli.provider import get_cli_providers
 from app.base.main.ioc.provider_registry import get_providers
@@ -23,6 +27,7 @@ from app.base.main.modules import (
     TableMapping,
     Unit,
     check_needs,
+    collect_account_deletion_participants,
     collect_providers,
     collect_routers,
     collect_seeds,
@@ -30,21 +35,37 @@ from app.base.main.modules import (
     collect_table_mappings,
 )
 from app.base.main.worker.provider import get_worker_providers
+from app.modules.notifications.core.common.events.handlers.send_account_deleted_email import (
+    SendAccountDeletedEmail,
+)
 from app.modules.notifications.core.common.events.handlers.send_organization_invitation_email import (
     SendOrganizationInvitationEmail,
 )
+from app.modules.notifications.core.common.events.handlers.send_password_changed_email import (
+    SendPasswordChangedEmail,
+)
+from app.modules.notifications.core.common.events.handlers.send_password_reset_email import SendPasswordResetEmail
 from app.modules.notifications.core.common.events.handlers.send_welcome_email import SendWelcomeEmail
 from app.modules.notifications.main.ioc.providers import (
     NotificationsCliProvider,
     NotificationsWebProvider,
     NotificationsWorkerProvider,
 )
+from app.modules.organizations.core.common.events.handlers.email_membership_export import EmailMembershipExport
+from app.modules.organizations.core.common.events.membership_export_requested import MembershipExportRequestedEvent
 from app.modules.organizations.core.common.events.organization_invitation_created import (
     OrganizationInvitationCreatedEvent,
 )
 from app.modules.organizations.main import module as organizations
-from app.modules.organizations.main.ioc.providers import OrganizationsPublicApiProvider, OrganizationsWebProvider
+from app.modules.organizations.main.ioc.providers import (
+    OrganizationsPublicApiProvider,
+    OrganizationsWebProvider,
+    OrganizationsWorkerProvider,
+)
 from app.modules.organizations.main.seed import seed_organizations
+from app.modules.organizations.outbound.adapters.sqla_account_deletion_participant import (
+    SqlaAccountDeletionParticipant,
+)
 from app.modules.organizations.outbound.persistence_sqla.mappings.organization import map_organizations_table
 from app.modules.organizations.outbound.persistence_sqla.mappings.organization_membership import (
     map_organization_memberships_table,
@@ -72,6 +93,9 @@ class FakeUnit:
     TABLE_MAPPINGS: tuple[TableMapping, ...] = ()
     # Empty by default too: only the seeds test reads seeds, and it reads the real units.
     SEEDS: tuple[Seed, ...] = ()
+    # Empty by default too: the participants test reads the real units (docs/plans/17-security.md,
+    # Step 5d).
+    ACCOUNT_DELETION_PARTICIPANTS: tuple[type[AccountDeletionParticipant], ...] = ()
 
     # No routes: only the router test reads routers, and it reads the real units.
     def make_web_routers(self, *, cookie_name: str) -> Sequence[APIRouter]:
@@ -175,14 +199,24 @@ def test_the_registered_units_subscribe_todays_web_handlers() -> None:
     assert collect_subscriptions(unit.WEB_SUBSCRIPTIONS for unit in UNITS) == {
         UserRegisteredEvent: (SendWelcomeEmail,),
         OrganizationInvitationCreatedEvent: (SendOrganizationInvitationEmail,),
+        # The password reset (docs/plans/17-security.md, Step 4b).
+        PasswordResetRequestedEvent: (SendPasswordResetEmail,),
+        # "Your password was changed" (Step 4h; Decision 71).
+        PasswordChangedEvent: (SendPasswordChangedEmail,),
+        # The emailed memberships export, Organizations' first subscription (Step 5b-5; Decision 76).
+        MembershipExportRequestedEvent: (EmailMembershipExport,),
+        # The account-deleted email (Step 5d; Decision 80).
+        AccountDeletedEvent: (SendAccountDeletedEmail,),
     }
 
 
 def test_the_registered_units_subscribe_todays_cli_handlers() -> None:
     # Exactly the handler registry CliProvider writes by hand today: the CLI
-    # creates users, so only the welcome email.
+    # creates users, so the welcome email, and sets passwords, so "your password
+    # was changed" (docs/plans/17-security.md, Step 4h).
     assert collect_subscriptions(unit.CLI_SUBSCRIPTIONS for unit in UNITS) == {
         UserRegisteredEvent: (SendWelcomeEmail,),
+        PasswordChangedEvent: (SendPasswordChangedEmail,),
     }
 
 
@@ -222,6 +256,43 @@ def test_collect_routers_keeps_every_units_routers_in_registration_order() -> No
 def test_collect_routers_with_no_units_is_empty() -> None:
     # No units registered (or none with routes): the app serves only base's own routes.
     assert collect_routers([]) == ()
+
+
+# Three stand-ins for units' account-deletion participants (docs/plans/17-security.md, Step 5d;
+# Decision 79). Never built: the registry only collects the classes; the web container builds them.
+class _FirstParticipant(AccountDeletionParticipant): ...
+
+
+class _SecondParticipant(AccountDeletionParticipant): ...
+
+
+class _ThirdParticipant(AccountDeletionParticipant): ...
+
+
+@pytest.mark.story("SEC.D5.US.J1.A3")
+def test_collect_account_deletion_participants_keeps_registration_order() -> None:
+    # Every unit's participants in one list, units in registration order: deleting an account asks
+    # them in this order, so a 409's list reads the same every time.
+    assert collect_account_deletion_participants([(_FirstParticipant, _SecondParticipant), (_ThirdParticipant,)]) == (
+        _FirstParticipant,
+        _SecondParticipant,
+        _ThirdParticipant,
+    )
+
+
+@pytest.mark.story("SEC.D5.US.J1.A3")
+def test_collect_account_deletion_participants_with_no_units_is_empty() -> None:
+    # No units: deleting an account asks nobody, and only base's own data goes.
+    assert collect_account_deletion_participants([]) == ()
+
+
+@pytest.mark.story("SEC.D5.US.J1.A3")
+def test_the_registered_units_supply_todays_account_deletion_participants() -> None:
+    # Organizations knows which organizations would be left with no Owner; shared and
+    # Notifications hold no per-user data a deletion must ask about.
+    assert collect_account_deletion_participants(unit.ACCOUNT_DELETION_PARTICIPANTS for unit in UNITS) == (
+        SqlaAccountDeletionParticipant,
+    )
 
 
 # Three stand-ins for units' table-mapping functions. Never called: the
@@ -354,6 +425,8 @@ def test_the_registered_units_provide_todays_bindings_at_each_entrypoint() -> No
     ]
     assert [type(p) for p in collect_providers(unit.WORKER_PROVIDERS for unit in UNITS)] == [
         SharedEmailProvider,
+        # The emailed memberships export's handler and its read (docs/plans/17-security.md, Step 5b-5).
+        OrganizationsWorkerProvider,
         NotificationsWorkerProvider,
     ]
 

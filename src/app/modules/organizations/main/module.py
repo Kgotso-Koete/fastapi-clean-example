@@ -17,13 +17,23 @@ from dishka import Provider
 from fastapi import APIRouter
 
 from app.base.core.common.events.domain_event import DomainEvent
+from app.base.core.common.ports.account_deletion_participant import AccountDeletionParticipant
 from app.base.core.common.ports.event_handler import EventHandler
+from app.modules.organizations.core.common.events.handlers.email_membership_export import EmailMembershipExport
+from app.modules.organizations.core.common.events.membership_export_requested import MembershipExportRequestedEvent
 from app.modules.organizations.inbound.http.private_api.router import make_organizations_router
 from app.modules.organizations.inbound.http.public_api.router import (
     make_organizations_router as make_public_organizations_router,
 )
-from app.modules.organizations.main.ioc.providers import OrganizationsPublicApiProvider, OrganizationsWebProvider
+from app.modules.organizations.main.ioc.providers import (
+    OrganizationsPublicApiProvider,
+    OrganizationsWebProvider,
+    OrganizationsWorkerProvider,
+)
 from app.modules.organizations.main.seed import seed_organizations
+from app.modules.organizations.outbound.adapters.sqla_account_deletion_participant import (
+    SqlaAccountDeletionParticipant,
+)
 from app.modules.organizations.outbound.persistence_sqla.mappings.organization import map_organizations_table
 from app.modules.organizations.outbound.persistence_sqla.mappings.organization_membership import (
     map_organization_memberships_table,
@@ -39,7 +49,11 @@ NEEDS: tuple[str, ...] = ()
 # OrganizationInvitationCreatedEvent, which Notifications handles. The type is
 # spelled out rather than imported as the registry's Subscriptions alias, which
 # lives in src/app/base/main/ and may not be imported here.
-WEB_SUBSCRIPTIONS: Mapping[type[DomainEvent], Sequence[type[EventHandler[Any]]]] = {}
+# The emailed memberships export (docs/plans/17-security.md, Step 5b-5; Decision 76): Organizations
+# emails its own data, so it subscribes its own handler. The CLI never asks for an export.
+WEB_SUBSCRIPTIONS: Mapping[type[DomainEvent], Sequence[type[EventHandler[Any]]]] = {
+    MembershipExportRequestedEvent: (EmailMembershipExport,),
+}
 CLI_SUBSCRIPTIONS: Mapping[type[DomainEvent], Sequence[type[EventHandler[Any]]]] = {}
 
 # Its dishka providers at each entrypoint (main/ioc/providers.py): the web app's
@@ -48,7 +62,8 @@ CLI_SUBSCRIPTIONS: Mapping[type[DomainEvent], Sequence[type[EventHandler[Any]]]]
 WEB_PROVIDERS: tuple[type[Provider], ...] = (OrganizationsWebProvider,)
 PUBLIC_API_PROVIDERS: tuple[type[Provider], ...] = (OrganizationsPublicApiProvider,)
 CLI_PROVIDERS: tuple[type[Provider], ...] = ()
-WORKER_PROVIDERS: tuple[type[Provider], ...] = ()
+# The worker builds the emailed export when CELERY_ENABLED=true (Step 5b-5).
+WORKER_PROVIDERS: tuple[type[Provider], ...] = (OrganizationsWorkerProvider,)
 
 # Its table-mapping functions, called by map_tables() after base's own tables:
 # organizations first, then organization_memberships, today's order. They live
@@ -62,6 +77,11 @@ TABLE_MAPPINGS: tuple[Callable[[], None], ...] = (map_organizations_table, map_o
 # type is spelled out rather than imported as the registry's Seed Protocol,
 # which lives in src/app/base/main/.
 SEEDS: tuple[Callable[..., Awaitable[None]], ...] = (seed_organizations,)
+
+# Its part in deleting an account (docs/plans/17-security.md, Step 5d; Decision 79): which
+# organizations the user is the last Owner of, and deleting them when the user asks. Bound by
+# OrganizationsWebProvider.
+ACCOUNT_DELETION_PARTICIPANTS: tuple[type[AccountDeletionParticipant], ...] = (SqlaAccountDeletionParticipant,)
 
 
 # Its private routers, under /api/v1 in the web app. Every route requires the

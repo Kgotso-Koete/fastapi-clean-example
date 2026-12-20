@@ -30,7 +30,7 @@ This feature adds three free, open-source, fully local tools to answer them: **P
 | Story | As a | I want | So that | Acceptance criteria |
 |---|---|---|---|---|
 | 1. See whether the app is healthy | operator | request rate, latency and error-rate metrics | I can tell at a glance whether the app is healthy | `GET /metrics` returns 200 in Prometheus text format<br>Prometheus scrapes it every 15s<br>Grafana's "App Overview" dashboard shows the panels |
-| 2. Search the logs | developer | structured JSON logs I can filter by field in Grafana | I can find what broke without grepping free text | `APP_LOG_FORMAT=json` writes one JSON object per line<br>Loki query `{compose_service="app"} \| json \| exception_type="ValueError"` finds the error |
+| 2. Search the logs | developer | structured JSON logs I can filter by field in Grafana | I can find what broke without grepping free text | `APP_LOG_FORMAT=json` writes one JSON object per line<br>Loki query `{compose_service="app"} \| json \| exception_type="InternalServerError"` finds the error |
 | 3. Hear about server bugs | on-call developer | an email when a request hits an unhandled 5xx error | I find out before a user reports it | Only when `ALERT_ENABLED=true`<br>Never for 4xx errors<br>At most one email per exception type per `ALERT_COOLDOWN_S`<br>Shows who hit it (user or anonymous) |
 | 4. Count unhandled errors | operator | a counter of unhandled exceptions by type | I can graph and spot error spikes | `app_unhandled_exceptions_total{exception_type=...}` goes up by 1 per unhandled error |
 | 5. Nothing leaks to the client | API client | a generic 500 body when the server fails | internal details never reach callers | The 500 body never contains the exception message or the user's details |
@@ -394,7 +394,7 @@ pipeline_stages:
       level:            # promotes only `level` to a Loki label
 ```
 
-`level` is the *only* field promoted to a label deliberately — it only has 5 possible values (`DEBUG`/`INFO`/`WARNING`/`ERROR`/`CRITICAL`). `exception_type`, `path`, `username`, etc. stay inside the log line itself and get filtered at query time instead, e.g. `{compose_service="app"} | json | exception_type="ValueError"` in Grafana Explore. This is Loki's own guidance, not specific to this app: promoting high-cardinality fields to labels blows up its index.
+`level` is the *only* field promoted to a label deliberately — it only has 5 possible values (`DEBUG`/`INFO`/`WARNING`/`ERROR`/`CRITICAL`). `exception_type`, `path`, `username`, etc. stay inside the log line itself and get filtered at query time instead, e.g. `{compose_service="app"} | json | exception_type="InternalServerError"` in Grafana Explore. This is Loki's own guidance, not specific to this app: promoting high-cardinality fields to labels blows up its index.
 
 [`observability/grafana/provisioning/dashboards/app-overview.json`](./observability/grafana/provisioning/dashboards/app-overview.json) ships a pre-built dashboard with four panels — request rate by endpoint, 5xx error rate, p50/p95/p99 latency, and unhandled exceptions by type — plus a live-logs panel, so Grafana looks useful the first time you open it rather than being an empty canvas.
 
@@ -502,7 +502,29 @@ If per-error-type grouping ever matters more than dashboards, [GlitchTip](https:
 
 ## Human checks
 
-Since this plan was written, the alert settings have changed: `ALERT_TO_EMAIL`/`ALERT_TO_NAME` became the comma-separated `ALERT_TO_EMAILS` (plus optional `ALERT_CC_EMAILS`/`ALERT_BCC_EMAILS`), see `env.example`. The checks below use the current names. They trigger a server error through `GET /debug/test-error/` (`src/app/inbound/http/debug/test_error.py`). That route raises a `ValueError` on purpose, and it is always mounted, whatever `APP_DEBUG_MODE` is set to.
+**Since plan 17 (Step 2c), every POST, PUT, PATCH and DELETE outside `/public` needs a CSRF token, logging in included.** These checks were written before that and send none, so to run them as written, switch the CSRF check off for the session (`docs/plans/17-security.md`, Decision 55). Add this line at the end of `.secrets`:
+
+```
+CSRF_ENABLED=false
+```
+
+Then stop the stack, and start it again with the new setting:
+
+```shell
+make down
+```
+
+- `make down` stops and removes the stack's containers. The next `make upd` starts a fresh database, filled again by the seed script when `SEED_DB_WITH_TEST_DATA=true` (Postgres keeps its data in an anonymous volume, which a new `up` doesn't reuse).
+
+```shell
+make upd
+```
+
+- `make upd` writes a fresh `.env` from `env.example` and `.secrets`, then starts the stack in the background.
+
+When you're done, remove the line from `.secrets` and run `make down` and `make upd` again. These checks test this plan's features, not the CSRF check; plan 17's D2 checks cover that, and show how a client follows the token contract.
+
+Since this plan was written, the alert settings have changed: `ALERT_TO_EMAIL`/`ALERT_TO_NAME` became the comma-separated `ALERT_TO_EMAILS` (plus optional `ALERT_CC_EMAILS`/`ALERT_BCC_EMAILS`), see `env.example`. The checks below use the current names. They trigger a server error through `GET /http_error/` (`src/app/base/inbound/http/health/router.py`), which raises an `InternalServerError` on purpose. It is mounted only with `APP_DEBUG_MODE=true`, which the setup sets: plan 17 deleted the old `GET /debug/test-error/` route, which was mounted in every environment, production included (`docs/plans/17-security.md`, Step 3a; SEC.D3.AT.J1.A1). The 500 a caller gets is the same fixed body either way.
 
 ### Setup
 
@@ -511,8 +533,9 @@ Since this plan was written, the alert settings have changed: `ALERT_TO_EMAIL`/`
    SEED_DB_WITH_TEST_DATA=true
    ALERT_ENABLED=true
    ALERT_TO_EMAILS=oncall@example.com
+   APP_DEBUG_MODE=true
    ```
-   Keep the `env.example` defaults `ENVIRONMENT=development` (Prometheus, Grafana, Loki and Promtail only start in development), `APP_LOG_FORMAT=json`, `ALERT_COOLDOWN_S=300` and `EMAIL_USE_CONSOLE=true`. With these defaults, alert emails are written to the `app` logs instead of being sent.
+   `APP_DEBUG_MODE=true` mounts the error route `/http_error/` these checks call (development only: production refuses to start with it). Keep the `env.example` defaults `ENVIRONMENT=development` (Prometheus, Grafana, Loki and Promtail only start in development), `APP_LOG_FORMAT=json`, `ALERT_COOLDOWN_S=300` and `EMAIL_USE_CONSOLE=true`. With these defaults, alert emails are written to the `app` logs instead of being sent.
 2. Restart the stack:
    ```shell
    make down
@@ -521,9 +544,9 @@ Since this plan was written, the alert settings have changed: `ALERT_TO_EMAIL`/`
    The alert cooldown and the unhandled-exception counter live in the `app` process's memory, so recreating the container resets both. Prometheus, Grafana and Loki keep their data in named volumes, so `make down` doesn't clear them. The app runs with `uvicorn --reload`, so don't edit files under `src/` while running these checks: a reload restarts the process and resets the counter.
 3. **Prove** the settings the containers got. `.env` is `env.example` followed by `.secrets`, and the last value of a name wins:
    ```shell
-   grep -E '^(ENVIRONMENT|APP_SERVICE_NAME|APP_LOG_FORMAT|ALERT_ENABLED|ALERT_TO_EMAILS|ALERT_COOLDOWN_S|EMAIL_USE_CONSOLE)=' .env
+   grep -E '^(ENVIRONMENT|APP_SERVICE_NAME|APP_LOG_FORMAT|APP_DEBUG_MODE|ALERT_ENABLED|ALERT_TO_EMAILS|ALERT_COOLDOWN_S|EMAIL_USE_CONSOLE)=' .env
    ```
-   Expect, as the last line for each name: `ENVIRONMENT=development`, `APP_LOG_FORMAT=json`, `ALERT_ENABLED=true`, `ALERT_TO_EMAILS=oncall@example.com`, `ALERT_COOLDOWN_S=300` and `EMAIL_USE_CONSOLE=true`. Note the last `APP_SERVICE_NAME` (`fastapi-clean-example` by default): metric names and the Grafana dashboard's title start with it.
+   Expect, as the last line for each name: `ENVIRONMENT=development`, `APP_LOG_FORMAT=json`, `APP_DEBUG_MODE=true`, `ALERT_ENABLED=true`, `ALERT_TO_EMAILS=oncall@example.com`, `ALERT_COOLDOWN_S=300` and `EMAIL_USE_CONSOLE=true`. Note the last `APP_SERVICE_NAME` (`fastapi-clean-example` by default): metric names and the Grafana dashboard's title start with it.
 4. **Prove** the stack is up:
    ```shell
    make ps
@@ -579,7 +602,7 @@ Since this plan was written, the alert settings have changed: `ALERT_TO_EMAIL`/`
 
    **Why:** an unhandled exception is a bug on our side, so it's a 500, not a 4xx. The caller gets only a generic error body: the exception's message and the user's details go to the logs and the alert email, never into the response. `app_unhandled_exceptions_total` counts only exceptions that reach the global catch-all.
 
-   **Acts on:** seeded `matt-murdock`, and the always-mounted `GET /debug/test-error/` route.
+   **Acts on:** seeded `matt-murdock`, and the development-only `GET /http_error/` route.
 
    Log in as `matt-murdock`:
    ```shell
@@ -597,13 +620,13 @@ Since this plan was written, the alert settings have changed: `ALERT_TO_EMAIL`/`
    ```
    Expect nothing printed: no unhandled error since the app started, and a labeled counter has no line until its first increment. Then, as `matt-murdock`, call the error route:
    ```shell
-   curl -s -w '\n%{http_code}\n' -b /tmp/matt-murdock.cookies http://localhost:8000/debug/test-error/
+   curl -s -w '\n%{http_code}\n' -b /tmp/matt-murdock.cookies http://localhost:8000/http_error/
    ```
-   Expect `500`. The body must not contain `Test error for alerting` or `matt.murdock@nelsonmurdock.com`. **Prove** it was counted:
+   Expect `500` and the fixed body `{"code":"HTTP_500_INTERNAL_SERVER_ERROR","message":"Internal server error"}`: no exception name (`InternalServerError`) and no `matt.murdock@nelsonmurdock.com`. **Prove** it was counted:
    ```shell
    curl -s http://localhost:8000/metrics | grep '^app_unhandled_exceptions_total'
    ```
-   Expect `app_unhandled_exceptions_total{exception_type="ValueError"} 1.0`.
+   Expect `app_unhandled_exceptions_total{exception_type="InternalServerError"} 1.0`.
 
 4. **The alert email names the user who hit the error.**
 
@@ -625,8 +648,8 @@ Since this plan was written, the alert settings have changed: `ALERT_TO_EMAIL`/`
    docker compose -p "$PROJECT" logs --no-log-prefix app | grep -oE '"exception_type": .*|\[subject=\[ALERT\][^]]*\]|User:</b> [^<]*'
    ```
    Expect exactly three lines:
-   - `"exception_type": "ValueError", "path": "/debug/test-error/", "method": "GET", "user_status": "authenticated"`, followed by `"user_id"` equal to `$MATT_ID`, `"username": "matt-murdock"`, `"user_email": "matt.murdock@nelsonmurdock.com"` and `"user_phone_number": "27821000005"`;
-   - `[subject=[ALERT] ValueError on GET /debug/test-error/]`;
+   - `"exception_type": "InternalServerError", "path": "/http_error/", "method": "GET", "user_status": "authenticated"`, followed by `"user_id"` equal to `$MATT_ID`, `"username": "matt-murdock"`, `"user_email": "matt.murdock@nelsonmurdock.com"` and `"user_phone_number": "27821000005"`;
+   - `[subject=[ALERT] InternalServerError on GET /http_error/]`;
    - `User:</b> matt-murdock (id=`, then `$MATT_ID`, then `, email=matt.murdock@nelsonmurdock.com, phone=27821000005)`.
 
 5. **A repeat error within the cooldown is counted, but sends no second email.**
@@ -643,11 +666,11 @@ Since this plan was written, the alert settings have changed: `ALERT_TO_EMAIL`/`
    ```
    Expect `ALERT_COOLDOWN_S=300`, then the counter at `1.0`, then the same three log lines as check 4 (one `[subject=[ALERT] ...]`). Then call the error route without a cookie:
    ```shell
-   curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8000/debug/test-error/
+   curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8000/http_error/
    curl -s http://localhost:8000/metrics | grep '^app_unhandled_exceptions_total'
    docker compose -p "$PROJECT" logs --no-log-prefix app | grep -oE '"exception_type": .*|\[subject=\[ALERT\][^]]*\]|User:</b> [^<]*'
    ```
-   Expect `500`, then the counter at `2.0`, then a fourth log line, `"exception_type": "ValueError", "path": "/debug/test-error/", "method": "GET", "user_status": "anonymous"}`, but still only one `[subject=[ALERT] ...]` line.
+   Expect `500`, then the counter at `2.0`, then a fourth log line, `"exception_type": "InternalServerError", "path": "/http_error/", "method": "GET", "user_status": "anonymous"}`, but still only one `[subject=[ALERT] ...]` line.
 
 6. **After a restart, the first error alerts again, and an anonymous error's alert says "anonymous".**
 
@@ -668,11 +691,11 @@ Since this plan was written, the alert settings have changed: `ALERT_TO_EMAIL`/`
    ```
    Expect `"OK"` (if nothing prints, wait a few seconds and run it again), then nothing printed by the other two. Then call the error route without a cookie:
    ```shell
-   curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8000/debug/test-error/
+   curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8000/http_error/
    curl -s http://localhost:8000/metrics | grep '^app_unhandled_exceptions_total'
    docker compose -p "$PROJECT" logs --no-log-prefix app | grep -oE '"exception_type": .*|\[subject=\[ALERT\][^]]*\]|User:</b> [^<]*'
    ```
-   Expect `500`, then the counter at `1.0`, then three log lines: `"exception_type": "ValueError", "path": "/debug/test-error/", "method": "GET", "user_status": "anonymous"}`, `[subject=[ALERT] ValueError on GET /debug/test-error/]` and `User:</b> anonymous (no valid session)`.
+   Expect `500`, then the counter at `1.0`, then three log lines: `"exception_type": "InternalServerError", "path": "/http_error/", "method": "GET", "user_status": "anonymous"}`, `[subject=[ALERT] InternalServerError on GET /http_error/]` and `User:</b> anonymous (no valid session)`.
 
 7. **A 4xx error neither alerts nor counts.**
 
@@ -684,7 +707,7 @@ Since this plan was written, the alert settings have changed: `ALERT_TO_EMAIL`/`
    ```shell
    curl -s http://localhost:8000/metrics | grep '^app_unhandled_exceptions_total'
    ```
-   Expect `app_unhandled_exceptions_total{exception_type="ValueError"} 1.0` (from check 6). Then log in with a wrong password:
+   Expect `app_unhandled_exceptions_total{exception_type="InternalServerError"} 1.0` (from check 6). Then log in with a wrong password:
    ```shell
    curl -s -w '\n%{http_code}\n' -X POST http://localhost:8000/api/v1/account/login/ \
      -H 'Content-Type: application/json' \
@@ -713,17 +736,17 @@ Since this plan was written, the alert settings have changed: `ALERT_TO_EMAIL`/`
 
    **Why:** the dashboard reads Prometheus's stored copy, not the app. This proves the counter made it from the app's `/metrics` into Prometheus's database.
 
-   **Acts on:** the `app_unhandled_exceptions_total` series for `ValueError`.
+   **Acts on:** the `app_unhandled_exceptions_total` series for `InternalServerError`.
 
    **Prove** the app's own current value:
    ```shell
    curl -s http://localhost:8000/metrics | grep '^app_unhandled_exceptions_total'
    ```
-   Expect `app_unhandled_exceptions_total{exception_type="ValueError"} 1.0`. Wait about 15 seconds, then ask Prometheus:
+   Expect `app_unhandled_exceptions_total{exception_type="InternalServerError"} 1.0`. Wait about 15 seconds, then ask Prometheus:
    ```shell
    curl -s 'http://localhost:9090/api/v1/query?query=app_unhandled_exceptions_total' | python3 -m json.tool
    ```
-   Expect `"status": "success"`, and a result whose `"metric"` includes `"exception_type": "ValueError"` and whose `"value"` ends with `"1"`.
+   Expect `"status": "success"`, and a result whose `"metric"` includes `"exception_type": "InternalServerError"` and whose `"value"` ends with `"1"`.
 
 10. **The Grafana dashboard shows the errors.**
 
@@ -745,15 +768,15 @@ Since this plan was written, the alert settings have changed: `ALERT_TO_EMAIL`/`
 
     In Grafana, go to Explore, pick the Loki datasource, and run:
     ```shell
-    {compose_service="app"} | json | exception_type="ValueError"
+    {compose_service="app"} | json | exception_type="InternalServerError"
     ```
     Expect the `Unhandled exception` log lines from the checks above, each with its `path` and `user_status` fields. The same query from the terminal, printing one `path user_status` line per log entry Loki returns:
     ```shell
     curl -s -G http://localhost:3100/loki/api/v1/query_range \
-      --data-urlencode 'query={compose_service="app"} | json | exception_type="ValueError"' \
+      --data-urlencode 'query={compose_service="app"} | json | exception_type="InternalServerError"' \
       | python3 -c 'import sys, json; [print(s["stream"].get("path"), s["stream"].get("user_status")) for s in json.load(sys.stdin)["data"]["result"]]'
     ```
-    Expect `/debug/test-error/ anonymous` for check 6's error, plus lines for checks 3 and 5 if they ran within the last hour. Loki keeps its data in a named volume, so errors from earlier runs in the last hour show up too.
+    Expect `/http_error/ anonymous` for check 6's error, plus lines for checks 3 and 5 if they ran within the last hour. Loki keeps its data in a named volume, so errors from earlier runs in the last hour show up too.
 
 12. **With alerting turned off, errors are still counted, but no email is sent.**
 
@@ -774,8 +797,8 @@ Since this plan was written, the alert settings have changed: `ALERT_TO_EMAIL`/`
     ```
     Expect `ALERT_ENABLED=false`, then `"OK"` (if nothing prints, wait a few seconds and run it again), then nothing printed for the counter. Then call the error route:
     ```shell
-    curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8000/debug/test-error/
+    curl -s -o /dev/null -w '%{http_code}\n' http://localhost:8000/http_error/
     curl -s http://localhost:8000/metrics | grep '^app_unhandled_exceptions_total'
     docker compose -p "$PROJECT" logs --no-log-prefix app | grep -oE '"exception_type": .*|\[subject=\[ALERT\][^]]*\]|User:</b> [^<]*'
     ```
-    Expect `500`, then the counter at `1.0`, then exactly one log line, `"exception_type": "ValueError", "path": "/debug/test-error/", "method": "GET", "user_status": "anonymous"}`, and no `[subject=[ALERT] ...]` line. Set `ALERT_ENABLED=true` in `.secrets` again before re-running these checks.
+    Expect `500`, then the counter at `1.0`, then exactly one log line, `"exception_type": "InternalServerError", "path": "/http_error/", "method": "GET", "user_status": "anonymous"}`, and no `[subject=[ALERT] ...]` line. Set `ALERT_ENABLED=true` in `.secrets` again before re-running these checks; when you're done with them, remove `APP_DEBUG_MODE=true` from `.secrets` and run `make down` and `make upd`.

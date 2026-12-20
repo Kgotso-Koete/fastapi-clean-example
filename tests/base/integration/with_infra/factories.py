@@ -160,14 +160,18 @@ def create_auth_session(
     raw_session_id: str | None = None,
     raw_user_id: uuid.UUID | None = None,
     raw_expiration: datetime | None = None,
+    raw_created_at: datetime | None = None,
 ) -> AuthSession:
     """A login session row, added straight to the database, for tests that
     need a session belonging to someone other than the logged-in client (the
     original author's factory; docs/plans/15-upstream-autumn-2026.md, Step 5).
-    Expires one default session TTL from now unless told otherwise."""
+    Expires one default session TTL from now, and started now (its login, for
+    the absolute lifetime of plan 17's Step 2b), unless told otherwise."""
     expiration = raw_expiration if raw_expiration is not None else create_raw_now() + SessionSettings().ttl
+    created_at = raw_created_at if raw_created_at is not None else create_raw_now()
     return AuthSession(
         id_=SessionId(raw_session_id if raw_session_id is not None else create_raw_session_id()),
         user_id=UserId(raw_user_id if raw_user_id is not None else create_raw_user_id()),
+        created_at=UtcDatetime(created_at),
         expiration=UtcDatetime(expiration),
     )

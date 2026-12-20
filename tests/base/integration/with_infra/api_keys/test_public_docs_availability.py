@@ -31,6 +31,8 @@ def it_combined_app() -> FastAPI:
     return make_app_with_public_api(app_settings=AppSettings(ENVIRONMENT="production"))
 
 
+# An integrator reads the public API's documentation (docs/plans/user-stories/account-user-stories.md).
+@pytest.mark.story("USR.D3.IN.J1.A1")
 @pytest.mark.asyncio
 async def test_public_docs_are_always_reachable(it_combined_app: FastAPI) -> None:
     async with (
@@ -47,6 +49,13 @@ async def test_public_docs_are_always_reachable(it_combined_app: FastAPI) -> Non
     assert redoc_response.status_code == 200
 
 
+# SEC.D3.AT.J1.A5 (docs/plans/17-security.md, Step 3f), an abuse case: an attacker wants to read the
+# documentation pages in production, so that they learn which routes exist and how they're used. The
+# private app's pages are hidden outside development, and its OpenAPI document stays, for
+# integrators and the testing tools. The public API's pages stay everywhere, on purpose: they're the
+# user documentation for people who use the API instead of the website (Decision 64). Built before
+# plan 17, so this passed on its first run with /redoc and /openapi.json added: no RED possible.
+@pytest.mark.story("SEC.D3.AT.J1.A5")
 @pytest.mark.asyncio
 async def test_private_docs_stay_gated_in_production(it_combined_app: FastAPI) -> None:
     # Proves make_app() itself is untouched by this feature -- its own
@@ -60,8 +69,12 @@ async def test_private_docs_stay_gated_in_production(it_combined_app: FastAPI) -
         ) as client,
     ):
         response = await client.get("/docs")
+        redoc_response = await client.get("/redoc")
+        openapi_response = await client.get("/openapi.json")
 
     assert response.status_code == 404
+    assert redoc_response.status_code == 404
+    assert openapi_response.status_code == 200
 
 
 @pytest.mark.asyncio
@@ -89,6 +102,7 @@ async def test_mounted_sub_app_actually_answers_requests(it_combined_app: FastAP
     assert response.json()["info"]["title"] == "Public API"
 
 
+@pytest.mark.story("USR.D3.IN.J1.A1")
 @pytest.mark.asyncio
 async def test_authenticated_routes_document_api_key_header(it_combined_app: FastAPI) -> None:
     """

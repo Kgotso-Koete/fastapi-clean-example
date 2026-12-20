@@ -195,6 +195,7 @@ async def test_invite_returns_403_for_a_member_below_admin(
 
 @pytest.mark.story("ORG.D2.OM.J2.A1")
 @pytest.mark.story("ORG.D1.US.J2.A1")
+@pytest.mark.story("SEC.D6.AT.J1.A1")
 async def test_invite_returns_404_for_an_outsider(
     it_client: httpx2.AsyncClient,
     it_session: AsyncSession,

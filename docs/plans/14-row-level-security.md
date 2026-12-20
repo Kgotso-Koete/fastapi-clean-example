@@ -1,6 +1,6 @@
 # 14. Postgres Row-Level Security for organization-owned tables
 
-> **Status: parked** (human maintainer, 2026-10-21: "This is too much to do right now"). The work so far is on the branch `wip/row-level-security`, pushed and not merged: Steps 1 and 2; Step 3's SQL matrix for `organization_memberships` and the `organizations` read policy; and "Order of work" step 1, the tracer read, with the `RowSecurityContext` port and adapter and the binding in `CurrentOrganizationService.require_role`. The full Docker suite passes there. To resume: bring that branch up to date with `master` (if the modular monolith has landed, its files move into the module folders), regenerate its single RLS migration with `make migration`, and continue at "Order of work" step 2. **Scope narrowed and reordered** (human maintainer, 2026-10-21): this plan now covers customer isolation only (Steps 1 to 9, and 15); staff access (Steps 10 to 14) becomes its own plan, and the remaining work follows "Order of work" under Proposed changes, which takes one use case through every layer first. **Decided to go ahead** (human maintainer, 2026-10-02): full RLS as designed below, rather than the cheaper alternative of a test-time check for unfiltered organization queries. Invitation acceptance uses Decision 6(a). Sequenced after profile editing (`docs/plans/10-profile-editing.md`) and before search and file storage (`docs/plans/11-search.md`, `docs/plans/12-file-storage.md`), which both add queries over organization data. It builds on the RLS spike in `docs/plans/9-organizations.md` Step 9 (`tests/integration/with_infra/organizations/test_rls_spike.py`), and must cover everything plan 9's close-out adds (delete and edit organization). **No new dependencies:** plain SQL in Alembic migrations plus a SQLAlchemy event listener, on the existing stack (web process + Postgres). **OWASP is the primary authority** (`agents.md` 6.2). **Scope extended** (human maintainer, 2026-10-14): cross-organization access for platform staff, both read-only and narrow audited writes, is part of this plan, so organization RLS closes out here. **Complexity re-checked** (human maintainer, 2026-10-14): this full design (A) was compared with staff access through the customer policies (B) and no RLS at all (C), and kept.
+> **Status: parked** (human maintainer, 2026-10-21: "This is too much to do right now"). The work so far is on the branch `wip/row-level-security`, pushed and not merged: Steps 1 and 2; Step 3's SQL matrix for `organization_memberships` and the `organizations` read policy; and "Order of work" step 1, the tracer read, with the `RowSecurityContext` port and adapter and the binding in `CurrentOrganizationService.require_role`. The full Docker suite passes there. To resume: bring that branch up to date with `master` (if the modular monolith has landed, its files move into the module folders), regenerate its single RLS migration with `make migration`, and continue at "Order of work" step 2. **Scope narrowed and reordered** (human maintainer, 2026-10-21): this plan now covers customer isolation only (Steps 1 to 9, and 15); staff access (Steps 10 to 14) becomes its own plan, and the remaining work follows "Order of work" under Proposed changes, which takes one use case through every layer first. **Decided to go ahead** (human maintainer, 2026-10-02): full RLS as designed below, rather than the cheaper alternative of a test-time check for unfiltered organization queries. Invitation acceptance uses Decision 6(a). Sequenced after profile editing (`docs/plans/10-profile-editing.md`) and before search and file storage (`docs/plans/11-search.md`, `docs/plans/12-file-storage.md`), which both add queries over organization data. It builds on the RLS spike in `docs/plans/9-organizations.md` Step 9 (`tests/integration/with_infra/organizations/test_rls_spike.py`), and must cover everything plan 9's close-out adds (delete and edit organization). **No new dependencies:** plain SQL in Alembic migrations plus a SQLAlchemy event listener, on the existing stack (web process + Postgres). **OWASP is the primary authority** (`AGENTS.md` 6.2). **Scope extended** (human maintainer, 2026-10-14): cross-organization access for platform staff, both read-only and narrow audited writes, is part of this plan, so organization RLS closes out here. **Complexity re-checked** (human maintainer, 2026-10-14): this full design (A) was compared with staff access through the customer policies (B) and no RLS at all (C), and kept.
 
 ## Goal
 
@@ -111,7 +111,7 @@ Findings that shape this plan:
 
 ### Where the security model lives
 
-Per `agents.md` 4.7 (decided 2026-10-14), no grant, RLS switch or policy is hand-written into a migration:
+Per `AGENTS.md` 4.7 (decided 2026-10-14), no grant, RLS switch or policy is hand-written into a migration:
 
 - **One readable module is the source of truth:** `src/app/outbound/persistence_sqla/row_level_security.py`, next to the table mappings. It declares the role names, the classification of every table, the grants each class gets, which tables have RLS, and (from Step 3) every policy by name.
 - **Migrations are generated from it.** A small Alembic autogenerate hook compares the module with the real database and writes the SQL that closes the gap, plus its exact reverse, into the new migration, the same way `make migration` turns a mapping into `CREATE TABLE`. The generated SQL is a frozen snapshot; migrations never import the module.
@@ -177,11 +177,11 @@ Every customer-facing policy is scoped `TO app_runtime` (the staff policies, und
 - **Where staff access runs** (Decision 9(b)): in the existing web process, under its own route prefix and DI provider, and only when `POSTGRES_OPERATOR_*` is set; otherwise the staff routes aren't mounted and no staff engine exists. When staff access is on, the startup self-check also checks the staff login: not a superuser, no `BYPASSRLS`, owns nothing, `NOINHERIT`, and a member of exactly the two staff groups.
 - **For high-risk writes,** a fork can replace a column grant with one narrow `SECURITY DEFINER` function per operation that writes the change (and, once the audit table exists, its audit row) in one statement (the Decision 6(a) pattern). Decision 10.
 
-### Existing files this touches (flagged, per `agents.md` 3.1)
+### Existing files this touches (flagged, per `AGENTS.md` 3.1)
 
 - `src/app/main/ioc/outbound.py`: one argument, to attach the listener to the sessions.
 - `src/app/outbound/persistence_sqla/alembic/env.py` (the original author's): one argument, `process_revision_directives=...` on the `context.configure(...)` call in `do_run_migrations()`, so autogenerate also runs the security-model generator.
-- Settings and loader: the runtime-role settings, each with its own env-var test in `test_loader.py` (`agents.md` 2.3).
+- Settings and loader: the runtime-role settings, each with its own env-var test in `test_loader.py` (`AGENTS.md` 2.3).
 - The web and public-API startup: the role self-check.
 - `src/app/core/common/authorization/current_organization_service.py`: binding the verified organization, and WARNING logs with the user id and requested organization id on a 404 or 403.
 - `src/app/core/commands/create_organization.py`: bind the new organization's id.
@@ -189,7 +189,7 @@ Every customer-facing policy is scoped `TO app_runtime` (the staff policies, und
 - `src/app/outbound/adapters/sqla_organization_reader.py`: the member-count function call.
 - The error path for SQLSTATE 42501: logged at ERROR with context and alerted, not swallowed as a generic 503, with no SQL in the response.
 - `tests/integration/with_infra/conftest.py`: cleanup and seeding through an owner-role engine.
-- `env.example`, `docker-compose.yml` (with `${VAR:-default}` fallbacks, `agents.md` 5.4), and an init-script mount for the dev and test role.
+- `env.example`, `docker-compose.yml` (with `${VAR:-default}` fallbacks, `AGENTS.md` 5.4), and an init-script mount for the dev and test role.
 - For staff access: the staff settings in the settings and loader, the staff roles in the init script, and, per Decision 9(b), the staff router and DI provider mounted in the existing web app only when the staff settings are present.
 
 ## Decisions for the human maintainer
@@ -245,7 +245,7 @@ Every customer-facing policy is scoped `TO app_runtime` (the staff policies, und
      - staff access is off unless `POSTGRES_OPERATOR_*` is set: without it, the staff routes aren't mounted and no staff engine exists, so a deployment that doesn't need staff access never holds the credentials;
      - the staff engines live in their own DI provider, injected only into staff use cases (like `PublicApiProvider` for the public API);
      - the staff routes sit under their own prefix and router, with their own permission checks.
-   - **(a) Was recommended:** a separate, optional service running the same image with a staff entrypoint, behind its own Compose profile. Only that service's environment has `POSTGRES_OPERATOR_*`, so a compromised customer-facing process can't reach other organizations' data. A small deployment that doesn't need staff access simply doesn't run it, so the default stays web process plus Postgres (`agents.md` 4.1).
+   - **(a) Was recommended:** a separate, optional service running the same image with a staff entrypoint, behind its own Compose profile. Only that service's environment has `POSTGRES_OPERATOR_*`, so a compromised customer-facing process can't reach other organizations' data. A small deployment that doesn't need staff access simply doesn't run it, so the default stays web process plus Postgres (`AGENTS.md` 4.1).
    - **(b)** Staff routes in the existing web process, on separate engines. No new service, but the customer-facing process holds credentials that read every organization.
    - **(c)** CLI only. Simplest, but no screens for staff, and the CLI connects as the owner (Decision 3), so RLS wouldn't apply.
 10. **How staff writes are enforced in the database.** **Decided: (a)**, by the human maintainer, 2026-10-14.
@@ -270,7 +270,7 @@ Steps 10 to 14 (staff access) and user stories 6 and 7 are out of this plan's sc
    - Test: connect with the new credentials, and assert the role isn't a superuser, has no `BYPASSRLS`, owns no tables and inherits `app_runtime`'s privileges (`pg_has_role(..., 'USAGE')`; `MEMBER` alone is also true for a `NOINHERIT` login) but can't switch to it (`pg_has_role(..., 'SET')` false, from the explicit `SET FALSE`). RED: the new settings can't load, since nothing sets `POSTGRES_APP_*` yet.
    - Code: the init script creating both roles, the env vars, and the new loader (its `test_loader.py` test first). The per-table grants come in Step 2, whose guard tests them.
    - Added 2026-10-20 (finding 10): the same test also asserts the login doesn't hold the `ADMIN` option on `app_runtime`. A confirmation check.
-2. **The security model as code, its generator, and the catalog guard.** (Policies moved to Step 3, so each is written test-first; the generator added per `agents.md` 4.7; both decided 2026-10-14.)
+2. **The security model as code, its generator, and the catalog guard.** (Policies moved to Step 3, so each is written test-first; the generator added per `AGENTS.md` 4.7; both decided 2026-10-14.)
    - 2a. **The planner** (unit tests): given the declared model and the database's current state, it returns the SQL to apply and its exact reverse. An empty database gets every grant plus `ENABLE` and `FORCE ROW LEVEL SECURITY` on the organization-scoped tables; a database already in the declared state gets nothing; system tables get only what the model declares.
    - 2b. **The catalog reader** (integration test): reads each table's privileges for `app_runtime` and its RLS flags from a real database.
    - 2c. **The Alembic hook** (integration test): autogenerate writes the planner's SQL into a new migration's `upgrade()`, and the reverse into `downgrade()`.
@@ -370,11 +370,11 @@ Out of scope here, recorded so they aren't lost (OWASP sections in brackets):
 ## Verification plan
 
 - `make check` at every GREEN; `make test-docker` after every database or wiring step.
-- Human checks, written into this plan as each step lands, in the `agents.md` 1.3 format.
+- Human checks, written into this plan as each step lands, in the `AGENTS.md` 1.3 format.
 - **Every human check is a pair: `curl`, then SQL** (decided by the human maintainer, 2026-10-15).
   - The `curl` command proves the behaviour through the real request path, where the application-layer checks and RLS work together.
   - The SQL check proves the database layer on its own. It runs in `psql` as the runtime role (`app_user`), as `BEGIN; SELECT set_config(...); <query>; COMMIT;`, with the same "forgotten filter" query the matrix tests use (no `WHERE organization_id = ...`).
   - Why both: a request can return the right rows even with RLS broken, because the app's own `WHERE` clauses and membership checks hide the gap. Only the SQL half shows that the policies themselves isolate the data.
-  - Each pair shows an allowed case and a denied case where both apply. The SQL output prints whole rows (`psql -x`), per `agents.md` 1.3.
+  - Each pair shows an allowed case and a denied case where both apply. The SQL output prints whole rows (`psql -x`), per `AGENTS.md` 1.3.
   - A read-back that proves a write was stored runs as the owner (`postgres`), so a policy can't hide a row that really is there.
-  - The exact `psql` command (which container, which login) is settled when the first checks are written, using a real entrypoint (`agents.md` 1.2).
+  - The exact `psql` command (which container, which login) is settled when the first checks are written, using a real entrypoint (`AGENTS.md` 1.2).

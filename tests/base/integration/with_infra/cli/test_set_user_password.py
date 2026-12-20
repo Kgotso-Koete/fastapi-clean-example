@@ -1,9 +1,13 @@
 import uuid
 
+import pytest
 from click.testing import CliRunner
 
 from app.base.core.common.entities.user import User
 from app.base.main.cli.root_group import root_group
+
+# An admin setting someone's password, from the CLI (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D1.AD.J2.A3")
 
 
 def test_returns_0_and_sets_the_password_for_a_subordinate_user(

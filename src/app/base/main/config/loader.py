@@ -9,10 +9,15 @@ from app.base.main.config.settings import (
     AppSettings,
     CelerySettings,
     CookieSettings,
+    CsrfSettings,
     JwtSettings,
+    MetricsSettings,
     PasswordHasherSettings,
+    PasswordResetSettings,
     PostgresSettings,
+    RateLimitSettings,
     RedisSettings,
+    SecurityHeadersSettings,
     SessionSettings,
     SqlaSettings,
 )
@@ -25,6 +30,10 @@ _DEFAULT_CONFIG_DICT: Final[SettingsConfigDict] = SettingsConfigDict(
     env_file=_ENV_FILE,
     env_file_encoding="utf-8",
     extra="ignore",
+    # A settings error stops the app and lands in the log. Without this, pydantic prints the values
+    # too, a real password included (docs/plans/17-security.md, Decision 89; SEC.D5.SY.J1.A2). The
+    # error still names the setting and says what's wrong with it.
+    hide_input_in_errors=True,
 )
 
 
@@ -60,6 +69,18 @@ class CookieEnvConfig(BaseSettings, CookieSettings):
     model_config = _DEFAULT_CONFIG_DICT | SettingsConfigDict(env_prefix="COOKIE_")
 
 
+class CsrfEnvConfig(BaseSettings, CsrfSettings):
+    model_config = _DEFAULT_CONFIG_DICT | SettingsConfigDict(env_prefix="CSRF_")
+
+
+class SecurityHeadersEnvConfig(BaseSettings, SecurityHeadersSettings):
+    model_config = _DEFAULT_CONFIG_DICT | SettingsConfigDict(env_prefix="SECURITY_HEADERS_")
+
+
+class MetricsEnvConfig(BaseSettings, MetricsSettings):
+    model_config = _DEFAULT_CONFIG_DICT | SettingsConfigDict(env_prefix="METRICS_")
+
+
 class EmailEnvConfig(BaseSettings, EmailSettings):
     model_config = _DEFAULT_CONFIG_DICT | SettingsConfigDict(env_prefix="EMAIL_")
 
@@ -79,6 +100,16 @@ class AlertEnvConfig(BaseSettings, AlertSettings):
 
 class ApiKeyEnvConfig(BaseSettings, ApiKeySettings):
     model_config = _DEFAULT_CONFIG_DICT | SettingsConfigDict(env_prefix="API_KEY_")
+
+
+class RateLimitEnvConfig(BaseSettings, RateLimitSettings):
+    model_config = _DEFAULT_CONFIG_DICT | SettingsConfigDict(env_prefix="RATE_LIMIT_")
+
+
+# PASSWORD_RESET_ also starts with PasswordHasherEnvConfig's PASSWORD_, which is harmless: that
+# class ignores names it has no field for (extra="ignore"), and has none starting with RESET_.
+class PasswordResetEnvConfig(BaseSettings, PasswordResetSettings):
+    model_config = _DEFAULT_CONFIG_DICT | SettingsConfigDict(env_prefix="PASSWORD_RESET_")
 
 
 class OrganizationEnvConfig(BaseSettings, OrganizationSettings):
@@ -113,6 +144,18 @@ def load_cookie_settings() -> CookieSettings:
     return _load_settings(CookieEnvConfig)
 
 
+def load_csrf_settings() -> CsrfSettings:
+    return _load_settings(CsrfEnvConfig)
+
+
+def load_security_headers_settings() -> SecurityHeadersSettings:
+    return _load_settings(SecurityHeadersEnvConfig)
+
+
+def load_metrics_settings() -> MetricsSettings:
+    return _load_settings(MetricsEnvConfig)
+
+
 def load_email_settings() -> EmailSettings:
     return _load_settings(EmailEnvConfig)
 
@@ -132,6 +175,14 @@ def load_alert_settings() -> AlertSettings:
 
 def load_api_key_settings() -> ApiKeySettings:
     return _load_settings(ApiKeyEnvConfig)
+
+
+def load_rate_limit_settings() -> RateLimitSettings:
+    return _load_settings(RateLimitEnvConfig)
+
+
+def load_password_reset_settings() -> PasswordResetSettings:
+    return _load_settings(PasswordResetEnvConfig)
 
 
 def load_organization_settings() -> OrganizationSettings:

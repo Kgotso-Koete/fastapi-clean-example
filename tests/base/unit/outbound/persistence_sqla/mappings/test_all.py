@@ -18,8 +18,17 @@ import sys
 from app.base.outbound.persistence_sqla.mappings.all import map_tables
 from app.base.outbound.persistence_sqla.registry import mapper_registry
 
-# base's own tables, sorted: Identity's users and sessions, the event outbox and API keys.
-BASES_OWN_TABLES = ["api_keys", "auth_sessions", "event_outbox", "users"]
+# base's own tables, sorted: Identity's users and sessions, the event outbox, API keys, and the
+# abuse-limit counts (docs/plans/17-security.md, Step 1c; Decision 28), and the password-reset tokens
+# (Step 4b).
+BASES_OWN_TABLES = [
+    "api_keys",
+    "auth_sessions",
+    "event_outbox",
+    "password_reset_tokens",
+    "rate_limit_buckets",
+    "users",
+]
 
 
 def _report_mapped_tables() -> None:

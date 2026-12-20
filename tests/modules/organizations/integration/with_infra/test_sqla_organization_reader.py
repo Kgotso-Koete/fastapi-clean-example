@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.core.common.entities.types_ import UserId
@@ -9,6 +10,7 @@ from app.base.core.common.value_objects.description import Description
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
 from app.base.core.queries.query_support.offset_pagination import OffsetPaginationParams
 from app.base.core.queries.query_support.sorting import SortingOrder, SortingParams
+from app.base.outbound.persistence_sqla.mappings.user import users_table
 from app.modules.organizations.core.common.entities.organization import Organization, OrganizationId
 from app.modules.organizations.core.common.entities.organization_membership import (
     OrganizationMembership,
@@ -481,3 +483,125 @@ async def test_list_invitations_for_user_leaves_out_expired_invitations_and_show
     assert [row["membership_id"] for row in result["invitations"]] == [live.id_]
     assert live.expires_at is not None
     assert result["invitations"][0]["expires_at"] == live.expires_at.value
+
+
+# ---------------------------------------------------------------------------
+# list_memberships_for_export -- backs ExportMyMemberships
+# (docs/plans/17-security.md, Step 5b-2): every row of the caller's, whatever
+# its state, because a data export holds everything kept about them.
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.story("SEC.D5.US.J1.A1")
+async def test_list_memberships_for_export_returns_every_row_of_the_callers_oldest_first(
+    it_session: AsyncSession,
+    it_user_service: UserService,
+) -> None:
+    caller = await _persist_user(it_session, it_user_service)
+    inviter = await _persist_user(it_session, it_user_service, username="nick_fury")
+    someone_else = await _persist_user(it_session, it_user_service)
+    org_a = await _persist_organization(it_session, created_by_user_id=inviter, name="Avengers")
+    org_b = await _persist_organization(it_session, created_by_user_id=inviter, name="X-Men")
+    org_c = await _persist_organization(it_session, created_by_user_id=inviter, name="Midnight Suns")
+    now = datetime.now(UTC)
+    # Accepted, pending and expired: all three are data kept about the caller.
+    accepted = await _persist_membership(
+        it_session,
+        organization_id=org_a.id_,
+        user_id=caller,
+        invited_by_user_id=inviter,
+        role=OrganizationRole.ADMIN,
+        created_at=now - timedelta(days=3),
+    )
+    pending = await _persist_membership(
+        it_session,
+        organization_id=org_b.id_,
+        user_id=caller,
+        invited_by_user_id=inviter,
+        accepted=False,
+        created_at=now - timedelta(days=2),
+    )
+    expired = await _persist_membership(
+        it_session,
+        organization_id=org_c.id_,
+        user_id=caller,
+        invited_by_user_id=inviter,
+        accepted=False,
+        created_at=now - timedelta(days=10),
+        expires_at=now - timedelta(days=1),
+    )
+    # Someone else's row: never in the caller's export.
+    await _persist_membership(it_session, organization_id=org_a.id_, user_id=someone_else, invited_by_user_id=inviter)
+    sut = SqlaOrganizationReader(it_session)
+
+    rows = await sut.list_memberships_for_export(caller, limit=50, offset=0)
+
+    # Oldest first: the expired invitation, then the accepted membership, then the pending one.
+    assert [row["membership_id"] for row in rows] == [expired.id_, accepted.id_, pending.id_]
+    # Every column of the accepted membership's row.
+    accepted_row = rows[1]
+    assert accepted_row["organization_id"] == org_a.id_
+    assert accepted_row["organization_name"] == "Avengers"
+    assert accepted_row["role"] == OrganizationRole.ADMIN
+    assert accepted_row["invited_by_username"] == "nick_fury"
+    assert accepted_row["created_at"] == accepted.created_at.value
+    assert accepted.accepted_at is not None
+    assert accepted_row["accepted_at"] == accepted.accepted_at.value
+    assert accepted_row["expires_at"] is None
+    # A pending row has no acceptance and carries its expiry.
+    assert pending.expires_at is not None
+    assert (rows[2]["accepted_at"], rows[2]["expires_at"]) == (None, pending.expires_at.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.story("SEC.D5.US.J1.A1")
+async def test_list_memberships_for_export_reads_the_page_asked_for(
+    it_session: AsyncSession,
+    it_user_service: UserService,
+) -> None:
+    caller = await _persist_user(it_session, it_user_service)
+    owner = await _persist_user(it_session, it_user_service)
+    now = datetime.now(UTC)
+    memberships = []
+    for days_ago, name in ((3, "Avengers"), (2, "X-Men"), (1, "Midnight Suns")):
+        organization = await _persist_organization(it_session, created_by_user_id=owner, name=name)
+        memberships.append(
+            await _persist_membership(
+                it_session,
+                organization_id=organization.id_,
+                user_id=caller,
+                invited_by_user_id=owner,
+                created_at=now - timedelta(days=days_ago),
+            )
+        )
+    sut = SqlaOrganizationReader(it_session)
+
+    rows = await sut.list_memberships_for_export(caller, limit=2, offset=1)
+
+    # Skips the oldest, then takes the next two.
+    assert [row["membership_id"] for row in rows] == [memberships[1].id_, memberships[2].id_]
+
+
+@pytest.mark.asyncio
+@pytest.mark.story("SEC.D5.US.J1.A1")
+async def test_list_memberships_for_export_keeps_a_row_whose_inviter_was_deleted(
+    it_session: AsyncSession,
+    it_user_service: UserService,
+) -> None:
+    # Since Step 5a a deleted inviter leaves invited_by_user_id NULL; the row is still the
+    # caller's data, so it stays in the export, with no inviter's name.
+    caller = await _persist_user(it_session, it_user_service)
+    owner = await _persist_user(it_session, it_user_service)
+    inviter = await _persist_user(it_session, it_user_service)
+    organization = await _persist_organization(it_session, created_by_user_id=owner)
+    membership = await _persist_membership(
+        it_session, organization_id=organization.id_, user_id=caller, invited_by_user_id=inviter
+    )
+    await it_session.execute(delete(users_table).where(users_table.c.id == inviter))
+    await it_session.commit()
+    sut = SqlaOrganizationReader(it_session)
+
+    rows = await sut.list_memberships_for_export(caller, limit=50, offset=0)
+
+    assert [(row["membership_id"], row["invited_by_username"]) for row in rows] == [(membership.id_, None)]

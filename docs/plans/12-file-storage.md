@@ -37,7 +37,7 @@ apptension/saas-boilerplate (https://github.com/apptension/saas-boilerplate), `p
 Where this plan departs from apptension, and why:
 - **An image array** instead of one avatar, as the human maintainer asked.
 - **Content-based type checks:** validation reads the file's actual contents (Pillow must be able to open an image; a PDF must start with `%PDF-`), not just its name, because an extension check is trivially bypassed.
-- **Local disk as the default backend**, per `agents.md` 4.1 (smallest viable infrastructure). S3-compatible storage is a configuration switch, not a requirement.
+- **Local disk as the default backend**, per `AGENTS.md` 4.1 (smallest viable infrastructure). S3-compatible storage is a configuration switch, not a requirement.
 
 ## Design
 
@@ -62,7 +62,7 @@ Firebase then becomes one more sibling adapter, `FirebaseFileStorage`, with no c
 
 It isn't built in this plan. The `S3CompatibleFileStorage` and `LocalDiskFileStorage` adapter tests are written against the port's contract, so a Firebase adapter can reuse the same contract tests.
 
-### Adapters (named after their mechanism, per `agents.md` 4.3)
+### Adapters (named after their mechanism, per `AGENTS.md` 4.3)
 
 - **`LocalDiskFileStorage` (the default):** writes under a configurable directory, a Docker volume in Compose. Public images are served by a small read-only route. It is correct for a single-server deployment, and needs no new infrastructure.
 - **`S3CompatibleFileStorage`:** one adapter for AWS S3, Cloudflare R2 and MinIO, differing only in configuration:
@@ -70,7 +70,7 @@ It isn't built in this plan. The `S3CompatibleFileStorage` and `LocalDiskFileSto
   - the access key id and secret key, which go in `.secrets`, never `env.example`
   - `STORAGE_S3_PUBLIC_BASE_URL` for a CDN or R2 custom domain
   - Private files are downloaded via short-lived presigned URLs.
-  - It uses the async S3 client library chosen at implementation time. The dependency is added exact-pinned (`agents.md` 5.3).
+  - It uses the async S3 client library chosen at implementation time. The dependency is added exact-pinned (`AGENTS.md` 5.3).
 - **Selection:** `STORAGE_BACKEND=local|s3`, default `local`. Local development of the S3 path uses an optional MinIO Compose profile, like the existing Celery profile, never a mandatory service.
 
 ### Key layout
@@ -112,7 +112,7 @@ Filenames are sanitized, and keys are never taken from user input as-is.
   - `created_at`
 - **Every document read model includes a `url`,** plus its filename, file type, size, uploader and upload time. The use case asks the `FileStorage` port for the `url`; the entity never stores one, because a presigned URL expires and a local route is deployment-specific.
 - **Allowed types:** checked by content: PDF, JPEG, PNG and WebP.
-- **Limits:** a size limit (default 10MB) and a count per owner (default 10), matching apptension's defaults, both configurable with loader tests (`agents.md` 2.3).
+- **Limits:** a size limit (default 10MB) and a count per owner (default 10), matching apptension's defaults, both configurable with loader tests (`AGENTS.md` 2.3).
 - **Access:**
   - Documents are private.
   - A user's documents are visible only to that user, as in apptension.
@@ -158,9 +158,31 @@ A file is written to storage before its row is committed. If the commit then fai
 
 ## Human checks
 
+**Since plan 17 (Step 2c), every POST, PUT, PATCH and DELETE outside `/public` needs a CSRF token, logging in included.** These checks were drafted before that and send none. When this plan is built, its checks are rewritten to follow the token contract (plan 17's D2 checks show how). Until then, to run a draft check as written, switch the CSRF check off for the session (`docs/plans/17-security.md`, Decision 55). Add this line at the end of `.secrets`:
+
+```
+CSRF_ENABLED=false
+```
+
+Then stop the stack, and start it again with the new setting:
+
+```shell
+make down
+```
+
+- `make down` stops and removes the stack's containers. The next `make upd` starts a fresh database, filled again by the seed script when `SEED_DB_WITH_TEST_DATA=true` (Postgres keeps its data in an anonymous volume, which a new `up` doesn't reuse).
+
+```shell
+make upd
+```
+
+- `make upd` writes a fresh `.env` from `env.example` and `.secrets`, then starts the stack in the background.
+
+When you're done, remove the line from `.secrets` and run `make down` and `make upd` again.
+
 (planned -- to run once this plan is implemented; commands follow the routes this plan defines)
 
-Simple checks a human runs by hand against the seeded data (`agents.md` 1.3). The users, passwords and the Avengers come from `scripts/seed_db.py`, and are also listed in `docs/plans/9-organizations.md`'s "Human checks" section.
+Simple checks a human runs by hand against the seeded data (`AGENTS.md` 1.3). The users, passwords and the Avengers come from `scripts/seed_db.py`, and are also listed in `docs/plans/9-organizations.md`'s "Human checks" section.
 
 **What these checks assume, because the plan doesn't fix it yet:**
 - **Route paths.** Step 8 decides them. Setup step 4 sets four shell variables to assumed paths that follow the existing routes: `/api/v1/account/...` for the caller's own files, `/api/v1/organizations/{id}/...` for an organization's. If Step 8 picks other paths, change only those four lines.

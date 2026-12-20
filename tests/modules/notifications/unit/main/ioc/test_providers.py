@@ -5,9 +5,16 @@ from dishka import Provider, Scope, make_async_container, provide
 from dishka.exceptions import NoFactoryError
 
 from app.base.core.common.ports.email_sender import EmailSender
+from app.modules.notifications.core.common.events.handlers.send_account_deleted_email import (
+    SendAccountDeletedEmail,
+)
 from app.modules.notifications.core.common.events.handlers.send_organization_invitation_email import (
     SendOrganizationInvitationEmail,
 )
+from app.modules.notifications.core.common.events.handlers.send_password_changed_email import (
+    SendPasswordChangedEmail,
+)
+from app.modules.notifications.core.common.events.handlers.send_password_reset_email import SendPasswordResetEmail
 from app.modules.notifications.core.common.events.handlers.send_welcome_email import SendWelcomeEmail
 from app.modules.notifications.main.ioc.providers import (
     NotificationsCliProvider,
@@ -33,9 +40,32 @@ class FakeEmailSenderProvider(Provider):
 @pytest.mark.parametrize(
     ("notifications_provider", "handler_types"),
     [
-        pytest.param(NotificationsWebProvider, (SendWelcomeEmail, SendOrganizationInvitationEmail), id="web"),
-        pytest.param(NotificationsCliProvider, (SendWelcomeEmail,), id="cli"),
-        pytest.param(NotificationsWorkerProvider, (SendWelcomeEmail, SendOrganizationInvitationEmail), id="worker"),
+        pytest.param(
+            NotificationsWebProvider,
+            # The account-deleted email too (docs/plans/17-security.md, Step 5d): only the web app
+            # deletes accounts.
+            (
+                SendWelcomeEmail,
+                SendOrganizationInvitationEmail,
+                SendPasswordResetEmail,
+                SendPasswordChangedEmail,
+                SendAccountDeletedEmail,
+            ),
+            id="web",
+        ),
+        # The CLI can set a user's password, so it sends "your password was changed" too.
+        pytest.param(NotificationsCliProvider, (SendWelcomeEmail, SendPasswordChangedEmail), id="cli"),
+        pytest.param(
+            NotificationsWorkerProvider,
+            (
+                SendWelcomeEmail,
+                SendOrganizationInvitationEmail,
+                SendPasswordResetEmail,
+                SendPasswordChangedEmail,
+                SendAccountDeletedEmail,
+            ),
+            id="worker",
+        ),
     ],
 )
 async def test_each_entrypoints_provider_builds_its_handlers(

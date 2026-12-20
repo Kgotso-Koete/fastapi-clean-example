@@ -3,6 +3,10 @@ import pytest
 from app.base.core.common.exceptions import BusinessTypeError
 from app.base.core.common.value_objects.raw_password import RawPassword
 
+# The password rules apply when signing up and when changing a password
+# (docs/plans/user-stories/account-user-stories.md).
+pytestmark = [pytest.mark.story("USR.D1.US.J1.A1"), pytest.mark.story("USR.D2.US.J3.A3")]
+
 
 def _complex_password(length: int) -> str:
     # Guarantees a letter, a digit, and a special char; pads with letters to hit an exact length.

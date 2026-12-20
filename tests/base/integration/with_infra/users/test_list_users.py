@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 import httpx2
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.core.common.entities.types_ import UserRole
@@ -15,6 +16,9 @@ from tests.base.integration.with_infra.factories import (
     create_user_with_password,
 )
 from tests.base.integration.with_infra.users.constants import USERS_ENDPOINT
+
+# An admin listing every account (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D1.AD.J1.A2")
 
 
 async def test_returns_200_and_lists_single_user(

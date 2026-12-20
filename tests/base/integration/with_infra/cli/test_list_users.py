@@ -1,10 +1,15 @@
 import subprocess
 import sys
 
+import pytest
 from click.testing import CliRunner
 
 from app.base.core.common.entities.user import User
 from app.base.main.cli.root_group import root_group
+
+# Listing every account from the CLI, which is also where the CLI's own login is
+# tested (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = [pytest.mark.story("ADM.D1.AD.J1.A2"), pytest.mark.story("ADM.D3.AD.J4.A1")]
 
 
 def test_returns_0_and_lists_users_for_an_authenticated_admin(
@@ -23,7 +28,9 @@ def test_returns_0_and_lists_users_for_an_authenticated_admin(
 def test_exits_nonzero_for_an_unknown_username() -> None:
     result = CliRunner().invoke(
         root_group,
-        ["--username", "no-such-user", "--password", "irrelevant1", "users", "list"],
+        # A password that meets the rules (docs/plans/17-security.md, Step 3c): one that breaks them
+        # gets the rule's own message, for any username.
+        ["--username", "no-such-user", "--password", "definitely-the-wrong-one1!", "users", "list"],
     )
 
     assert result.exit_code != 0

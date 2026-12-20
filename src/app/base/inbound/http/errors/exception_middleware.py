@@ -2,16 +2,14 @@ import logging
 from collections.abc import Sequence
 
 from prometheus_client import Counter
-from starlette import status
 from starlette.requests import Request
-from starlette.responses import JSONResponse
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.base.core.common.authorization.current_user_service import CurrentUserService
 from app.base.core.common.authorization.exceptions import AuthorizationError
 from app.base.core.common.ports.email_sender import EmailSender
 from app.base.inbound.http.errors.alerting import AlertCooldown, RequestUserContext, build_error_alert_email
-from app.base.inbound.http.errors.internal_server_error import internal_server_error
+from app.base.inbound.http.errors.internal_server_error import internal_server_error_response
 from app.base.outbound.auth_ctx.exceptions import AuthenticationError
 
 logger = logging.getLogger(__name__)
@@ -64,15 +62,28 @@ class GlobalExceptionMiddleware:
             await self.app(scope, receive, send)
             return
 
+        # Whether a response has started on its way to the client (docs/plans/17-security.md,
+        # Step 3b). The mounted public API's own error handler answers a crash first and then
+        # raises it again, so servers can log it; a second response then would make uvicorn raise
+        # "response already started" and log a second traceback for the same error.
+        response_started = False
+
+        async def send_noting_the_start(message: Message) -> None:
+            nonlocal response_started
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
         try:
-            await self.app(scope, receive, send)
+            await self.app(scope, receive, send_noting_the_start)
         except Exception as exc:
             request = Request(scope)
+            # Logged, counted and alerted on either way.
             await self._handle(request, exc)
-            response = JSONResponse(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                content=internal_server_error(exc),
-            )
+            if response_started:
+                # The client already has its answer: send nothing more, and raise nothing.
+                return
+            response = await internal_server_error_response(request, exc)
             await response(scope, receive, send)
 
     async def _handle(self, request: Request, exc: Exception) -> None:

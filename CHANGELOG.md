@@ -5,20 +5,51 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-12-20: Security: abuse limits, CSRF, password reset, privacy and safe operation
+
+Everything kept in the security plan (`docs/plans/17-security.md`), built test-first and then checked by hand with 34 human checks. 38 of the 52 stories in `docs/plans/user-stories/17-security-user-stories.md` are built or partly built; 14 are deferred, each with its reason. The abuse limits, the CSRF check, the security headers and the absolute session lifetime are on by default, each with its own switch in `env.example`.
+
+### Added
+- **Abuse limits** (`RATE_LIMIT_*`): failed logins per username and per IP address, sign-ups per IP address, requests per IP address and per API key (`429` with `Retry-After`), request bodies over 1 MiB (`413`), and too many requests at once (`503`). The counts live in Postgres by default, or in Redis with `RATE_LIMIT_STORE=redis`, and hold only hashes, never a username or an address. The CLI login shares the per-username count.
+- **CSRF protection** (`CSRF_ENABLED`): `GET /api/v1/account/csrf-token/`, and an `X-CSRF-Token` header on every write outside `/public`.
+- **Security headers** on every response (`SECURITY_HEADERS_ENABLED`), and an absolute session lifetime of 8 hours (`SESSION_ABSOLUTE_TTL_MIN`) on top of the idle limit.
+- **Password reset by email:** `POST /api/v1/account/password-reset/` and `.../password-reset/confirm/`. A link works once, for 30 minutes, and using it ends every session. Every password change emails the account's owner.
+- **Privacy (POPIA):** a user can download or be emailed their organization memberships as CSV, and delete their account (`POST /api/v1/account/delete/`), with an email confirming it. `retention purge` on the CLI deletes ended sessions and finished rate-limit counts.
+- **A production safety check:** with `ENVIRONMENT=production`, the web app, the worker and the CLI refuse to start on unsafe settings, such as `COOKIE_SECURE=false` or a placeholder secret, and name each one.
+- **`METRICS_TOKEN`:** `/metrics` answers 404 without it once it's set; production requires it. **`APP_TRUSTED_PROXIES`:** which reverse proxies' `X-Forwarded-For` to believe; none by default.
+- **Four migrations:** the rate-limit counts, `auth_sessions.created_at`, the password-reset tokens, and keeping an organization when the user who created it is deleted.
+- **Documentation:** the wiki page `docs/wiki/content/security/privacy-operator-duties.md` (outside services, retention, and a breach runbook), what an HTTPS proxy must do in `production-deployment.md`, and stories files for accounts and admins (`account-user-stories.md`, `admin-user-stories.md`).
+
+### Changed
+- **Breaking, for cookie clients:** every POST, PUT, PATCH and DELETE on the private API needs a CSRF token, logging in and signing up included. API-key clients are unaffected.
+- **Breaking, for production:** the cookies are named `__Host-auth_token` and `__Host-csrf_token`, and a deployment with unsafe settings no longer starts.
+- **An admin setting a user's password** now ends all of that user's sessions.
+- **The `app` and `worker` containers' logs rotate** at 50 MB, keeping 10 files.
+- **`agents.md` and `humans.md` are now `AGENTS.md` and `HUMANS.md`.**
+- **`AGENTS.md` is rewritten in the form of a contract** (not legally binding) between the Human Designer and the Agentic AI, with `HUMANS.md` as its governing principles. General Clauses fit any project; the software details sit under each one as Implementation Notes, replaced when the agreement moves to another project (Schedule 1). Older citations such as "`AGENTS.md` 1.3" are looked up in Schedule 2. New rules since 0.20.4: foundations before fast results (Clause 2.7), research sources weighed by what they stand to lose (6.11), starting small and growing in working versions (6.13), automated verification first and human judgement last (8.8), a kept history (13.7), a master copy that other projects check before each commit (15.3), no secrets in logs (11.2), long commands split over several lines (5.4), and re-reading both documents before every RED and GREEN (7.1).
+
+### Fixed
+- **Usernames could be told apart by how long a login took,** over HTTP, on the API-key route and in the CLI. An unknown username now costs the same password work.
+- **A settings error printed the values next to it,** a real password included, into the log. It now names the setting only.
+- **`make test-docker` could send real emails** when `.secrets` named a real mail server: the test stack's worker delivered what the tests left in the outbox. `docker-compose.test.yml` now always writes emails to the log.
+
+### Removed
+- **`GET /debug/test-error/`,** which let anyone cause a 500 in production. `/http_error/` (with `APP_DEBUG_MODE=true`) tests alerting in development.
+
 ## [0.20.4] - 2026-11-18: Security plan 17 and its user stories
 
 ### Added
 - **`docs/plans/17-security.md`:** the security plan, researched OWASP first (cheat sheets, ASVS 5.0, the Top 10 2025) with reference code read and linked at pinned commits. Seven domains, built in this order: abuse limits, browser-facing, errors and inputs, account recovery and trust, privacy and South Africa's POPIA, who may do what, and running it safely (always last). 18 decisions, all taken, one commit per domain. Nothing is built yet.
 - **`docs/plans/user-stories/17-security-user-stories.md`:** 52 security stories (feature code `SEC`), each domain opening with a four-question OWASP threat model, abuse cases for the attacker, and a Threat column. 14 stories are protections that existed before the plan; 6 are deferred and greyed out (the second factor, scoped API keys, a secret store, a production compose file).
 - **The plan's ground rule:** tried and tested industry conventions over newer methods, so anything that goes wrong can be researched and troubleshot by a web developer.
-- **`agents.md` 1.4:** a feature's stories and plan are committed before the first RED, and later commits update the plan with what the code teaches. **`agents.md` 6.1:** the threat-model rows, the Threat column and deferred rows in stories files.
+- **`AGENTS.md` 1.4:** a feature's stories and plan are committed before the first RED, and later commits update the plan with what the code teaches. **`AGENTS.md` 6.1:** the threat-model rows, the Threat column and deferred rows in stories files.
 - **`docs/plans/user-stories/README.md`:** the `SEC` feature code.
 
 ## [0.20.3] - 2026-11-18: Revoke-invitation integration test, and red 0/0 for missing tests
 
 ### Added
 - **An integration test for revoking an invitation** (`ORG.D2.OM.J2.A2`): `test_remove_returns_204_and_an_admin_revokes_a_pending_invitation` in `tests/modules/organizations/integration/with_infra/test_membership_management.py`. Through the real HTTP stack and Postgres, an Admin's `DELETE .../members/{membership_id}/` on a pending invitation answers 204, the row is gone, and the invitee's invitation list goes from 1 to 0.
-- **`agents.md`:** a request to write RED or GREEN code goes at the bottom of the message, under its own heading (1.5); every session and every resume reads `humans.md`, then `agents.md` and `README.md`, in full (top); a story with no tests of a kind shows `0/0` for that kind in red, and red is used for nothing else (6.1).
+- **`AGENTS.md`:** a request to write RED or GREEN code goes at the bottom of the message, under its own heading (1.5); every session and every resume reads `HUMANS.md`, then `AGENTS.md` and `README.md`, in full (top); a story with no tests of a kind shows `0/0` for that kind in red, and red is used for nothing else (6.1).
 - **`docs/plans/user-stories/README.md`:** a "Missing tests show in red" section, so the rule stays even when every story has its tests.
 
 ### Changed
@@ -28,16 +59,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - **`README.md`'s commit protocol:** an explicit push step (`git push -u origin feature/<short-description>`) before the pull request; the protocol went from committing straight to `gh pr create`.
 
-## [0.20.2] - 2026-11-17: humans.md, agents.md at the root, and user stories with counted tests
+## [0.20.2] - 2026-11-17: HUMANS.md, AGENTS.md at the root, and user stories with counted tests
 
 ### Added
-- **`humans.md`** (with `humans.svg`) at the repo root: the human maintainer's account of how they learn. `agents.md` and the README tell every AI agent to read it at the start of each session and whenever a conversation is resumed.
+- **`HUMANS.md`** (with `humans.svg`) at the repo root: the human maintainer's account of how they learn. `AGENTS.md` and the README tell every AI agent to read it at the start of each session and whenever a conversation is resumed.
 - **User stories as the north star of feature design** (`docs/plans/user-stories/`): every plan links to its feature's stories file, and human checks follow the stories' journeys. `9-organizations-user-stories.md` (feature code `ORG`, 17 stories in 4 domains) was written after the feature was built, and is the template for future stories files.
 - **Tests counted per story:** a `story` marker (registered in `pyproject.toml`) on each Organizations unit and integration test names the stories it proves, and `tests/conftest.py` prints each story's passed/run counts by kind (BU unit, BI integration, BS sanity, BSm smoke) at the end of every pytest run. The stories file's Tests passing column is copied from a full `make test-docker` run.
-- **`agents.md`:** copy markers, command blocks and readable over short (1.1); journey-based human checks, written once a domain is built, with a clear start and end (1.3); what autopilot covers (1.5); use cases drive every design, and decisions come one at a time, scored (4.10); user stories, their IDs and status columns, and tests that mirror the code while stories cut across it (6.1); external behaviour cited from its own docs (6.2); explain simply (7).
+- **`AGENTS.md`:** copy markers, command blocks and readable over short (1.1); journey-based human checks, written once a domain is built, with a clear start and end (1.3); what autopilot covers (1.5); use cases drive every design, and decisions come one at a time, scored (4.10); user stories, their IDs and status columns, and tests that mirror the code while stories cut across it (6.1); external behaviour cited from its own docs (6.2); explain simply (7).
 
 ### Changed
-- **`agents.md` moved from `docs/plans/` to the repo root.** Every link and mention outside this changelog points to the new place; earlier entries below keep the old path, as it was then.
+- **`AGENTS.md` moved from `docs/plans/` to the repo root.** Every link and mention outside this changelog points to the new place; earlier entries below keep the old path, as it was then.
 - **`docs/plans/9-organizations.md`:** links to its stories file, and records a known test gap: revoking an invitation (`ORG.D2.OM.J2.A2`) has a unit test but no integration test.
 
 ## [0.20.1] - 2026-11-14: Import-boundary human checks
@@ -63,7 +94,7 @@ The app is split into units (`docs/plans/16-modular-monolith.md`): the original 
 - **Logger names:** every moved module's logger is named after its new path, which shows in the JSON logs' `logger` field; a log filter or dashboard that matches on the old names needs updating.
 - **Outbox rows and queued Celery messages written before this version** name event and handler classes by their old import paths and are not delivered after it.
 - **Email** is bound once, by `shared`'s `SharedEmailProvider`, for the web app, the CLI and the worker, replacing the two identical `provide_email_sender()` methods.
-- **Documentation:** every wiki page's paths; the sentences the restructuring made untrue; the README and roadmap; `docs/plans/agents.md` 1.1 (every value to copy in its own code block), 1.3 (`unit=`; human checks cover what the tests can't show, reuse the running stack, and explain every command and flag), 2.3 and 3.1.
+- **Documentation:** every wiki page's paths; the sentences the restructuring made untrue; the README and roadmap; `docs/plans/AGENTS.md` 1.1 (every value to copy in its own code block), 1.3 (`unit=`; human checks cover what the tests can't show, reuse the running stack, and explain every command and flag), 2.3 and 3.1.
 
 ### Removed
 - `tests/integration/with_infra/organizations/test_rls_spike.py`: plan 9's Step 9 experiment, which tested no app code; the parked `wip/row-level-security` branch keeps its copy.
@@ -71,17 +102,17 @@ The app is split into units (`docs/plans/16-modular-monolith.md`): the original 
 ## [0.19.1] - 2026-10-21: Row-Level Security parked, modular monolith plan, one-file Docker test runs
 
 ### Added
-- **`make test-docker-file path=...`:** runs one integration test file (or directory) in the same throwaway Docker test stack as `make test-docker`, migrations first and without coverage, in a minute or two instead of the full suite. For quick RED/GREEN cycles; the full `make test-docker` still runs before every commit. Documented in the README and `docs/plans/agents.md` 1.3.
+- **`make test-docker-file path=...`:** runs one integration test file (or directory) in the same throwaway Docker test stack as `make test-docker`, migrations first and without coverage, in a minute or two instead of the full suite. For quick RED/GREEN cycles; the full `make test-docker` still runs before every commit. Documented in the README and `docs/plans/AGENTS.md` 1.3.
 - **`docs/plans/16-modular-monolith.md`:** the researched plan to restructure into one registrable module per bounded context (Identity, Organizations, Notifications, plus a shared kernel and a platform module), not yet started.
 - **Roadmap items:** cross-organization staff access and an audit table for staff corrections (both split out of plan 14), a frontend template (candidate: https://github.com/rmanguinho/clean-react), and replacing the dishka container with dependency injection written in plain Python.
-- **`docs/plans/agents.md`:** commands come as one ordered checklist, each in its own block with a purpose and a breakdown, nothing new is proposed while outputs are outstanding, and an edit's approval and its commands never share a message (1.1); a commit closes a whole plan (1.4); never break application code to prove a test can fail (2.1); no application or security logic in generated files such as migrations (4.7, new).
+- **`docs/plans/AGENTS.md`:** commands come as one ordered checklist, each in its own block with a purpose and a breakdown, nothing new is proposed while outputs are outstanding, and an edit's approval and its commands never share a message (1.1); a commit closes a whole plan (1.4); never break application code to prove a test can fail (2.1); no application or security logic in generated files such as migrations (4.7, new).
 - `ai_research/` is git-ignored, so local research copies stay on the machine that downloaded them.
 
 ### Changed
 - **Postgres Row-Level Security (`docs/plans/14-row-level-security.md`) is parked.** The work so far is on the branch `wip/row-level-security`, not merged; none of its code is on `master`. The plan now covers customer isolation only (staff access and the audit table moved to the roadmap), records the research since 2026-10-02 and a new order of work, and its status says how to resume.
 - **Sequencing** (roadmap, README and plan 16): RLS no longer comes before the modular monolith; the modular monolith comes before search and file storage, and file storage follows search.
-- **`docs/plans/agents.md` 3.1:** the modular monolith restructuring is the one exception to the original-author rule, widened on 2026-10-17 to allow rebuilding the composition from a module registry (also recorded in `docs/plans/9-organizations.md`).
-- **README:** a callout telling AI agents to read `docs/plans/agents.md` first.
+- **`docs/plans/AGENTS.md` 3.1:** the modular monolith restructuring is the one exception to the original-author rule, widened on 2026-10-17 to allow rebuilding the composition from a module registry (also recorded in `docs/plans/9-organizations.md`).
+- **README:** a callout telling AI agents to read `docs/plans/AGENTS.md` first.
 
 ## [0.19.0] - 2026-10-12: Profile editing: user descriptions, self-service and admin profile edits
 
@@ -98,7 +129,7 @@ The app is split into units (`docs/plans/16-modular-monolith.md`): the original 
 - **Documentation:**
   - `docs/plans/10-profile-editing.md`: the design, its decisions, the step-by-step record and the human checks.
   - Wiki: new `Account: Update Own Profile` and `Users: Update User Profile` pages; the nullable-composite recipe in `database-models.md`; `User.description` and `UserQm.description` in the other Data Models pages and `database.md`; the new routes and command in `inbound-layer.md`, `core-layer.md`, `authorization-rbac.md`, `users-grant-admin.md` and the Overview; the fixed seed ids in `quick-start-docker.md`; the new commit step in `version-control.md`.
-  - `docs/plans/agents.md` 1.3: human-check commands show whole objects, never a few picked fields.
+  - `docs/plans/AGENTS.md` 1.3: human-check commands show whole objects, never a few picked fields.
 
 ### Changed
 - **`omit_if_missing()`** (`inbound/missing.py`, the original author's) takes `value: T | MISSING` instead of `value: T`, so mypy accepts a real call (a `str | MISSING` field becoming `str | Omitted`). The body and behaviour are unchanged; profile editing is its first caller.
@@ -130,7 +161,7 @@ Selected pieces of the original author's "Autumn 2026 Updates & Fixes" commit (h
 - **Ruff now formats the Python code blocks inside markdown files** (code examples only, never prose).
 - **Documentation:**
   - `docs/plans/15-upstream-autumn-2026.md`, the plan and step-by-step record, with its human checks; `docs/plans/10-profile-editing.md` rewritten to start after it.
-  - `docs/plans/agents.md`: commands are explained down to every flag and operator (1.1); everything a human check prints is readable (1.3); every file change is asked for once per TDD step and shown as a diff (1.5); transitive pins go in `[tool.uv] constraint-dependencies` (5.3).
+  - `docs/plans/AGENTS.md`: commands are explained down to every flag and operator (1.1); everything a human check prints is readable (1.3); every file change is asked for once per TDD step and shown as a diff (1.5); transitive pins go in `[tool.uv] constraint-dependencies` (5.3).
   - Wiki: the connect-timeout setting (`settings-system.md`, `database.md`), the cause logging and `SqlaFlusher`'s error handling (`error-handling.md`, `transaction-management.md`), a "Request-body examples" section in `adding-a-rest-endpoint.md`, the updated `sign_up` code, and the CI coverage step (`version-control.md`, `running-tests.md`).
   - `README.md` and the roadmap mark this work and the P0 `pip-audit` item done.
 
@@ -160,7 +191,7 @@ Selected pieces of the original author's "Autumn 2026 Updates & Fixes" commit (h
 ### Changed
 - **Breaking:** `POST /api/v1/organizations/` now requires a `description`: leaving it out is `422`, a blank one `400`.
 - **`make upd` dashboards:** a new `OPEN_DASHBOARDS` setting (`env.example`, read by the `Makefile` only) lists which dev dashboards to open, comma-separated, e.g. `docs,grafana,wiki`; empty opens none, and an unknown name is reported. `make open-dashboards` opens the same list. Every dashboard opens by default, as before.
-- **Human checks:** everything a check prints is human-readable (`docs/plans/agents.md` 1.3). Plan 9's commands print the status code on its own line, then the JSON through `python3 -m json.tool`, and no longer discard a response body the check asks you to read.
+- **Human checks:** everything a check prints is human-readable (`docs/plans/AGENTS.md` 1.3). Plan 9's commands print the status code on its own line, then the JSON through `python3 -m json.tool`, and no longer discard a response body the check asks you to read.
 - **Documentation:** `README.md`'s TODO checklist and `docs/plans/0-production-readiness-roadmap.md` mark the public API organization reads done, and move organization name and description editing out of the profile-editing item (`docs/plans/10-profile-editing.md`), which keeps the user-profile part.
 
 ### Fixed
@@ -186,7 +217,7 @@ Selected pieces of the original author's "Autumn 2026 Updates & Fixes" commit (h
 - **Dev-only DB seeding:** `scripts/seed_db.py` seeds four superhero organizations (Avengers, X-Men, Defenders, Daily Bugle) with fixed ids, every role, and pending and expired invitations, so the plan's human checks can be pasted as written.
 - **Documentation:**
   - Added `docs/plans/9-organizations.md` (full design, steps, RLS spike findings, copy-pasteable human checks) and `docs/wiki/content/core-patterns/organizations.md`.
-  - Added `docs/plans/agents.md`, the working agreement between the human maintainer and AI coding agents.
+  - Added `docs/plans/AGENTS.md`, the working agreement between the human maintainer and AI coding agents.
   - Added the deferred plans `docs/plans/10-profile-editing.md`, `11-search.md` and `12-file-storage.md`.
   - Renumbered the Sentry plan to `docs/plans/13-sentry-error-tracking.md`.
 
@@ -197,7 +228,7 @@ Selected pieces of the original author's "Autumn 2026 Updates & Fixes" commit (h
 - **Documentation:**
   - `README.md`'s TODO checklist and `docs/plans/0-production-readiness-roadmap.md`'s matching checklist line and narrative section marked done.
   - New roadmap and README items: enforcing Postgres RLS, organization queries on the public API, scoped API keys, profile editing, search and file storage.
-  - Every plan's "Human checks" section was brought to one standard (`docs/plans/agents.md` 1.3): exact commands with no placeholders, each check logging in its own users, a Why line, proof of every assumption, and every id named.
+  - Every plan's "Human checks" section was brought to one standard (`docs/plans/AGENTS.md` 1.3): exact commands with no placeholders, each check logging in its own users, a Why line, proof of every assumption, and every id named.
 
 ## [0.15.0] - 2026-09-20: API-key email/username identifier and per-user key limit
 

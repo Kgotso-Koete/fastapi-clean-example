@@ -1,9 +1,13 @@
 import uuid
 
+import pytest
 from click.testing import CliRunner
 
 from app.base.core.common.entities.user import User
 from app.base.main.cli.root_group import root_group
+
+# A SUPER_ADMIN making a user an ADMIN, from the CLI (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D2.AD.J3.A1")
 
 
 def test_returns_0_and_grants_admin_to_a_subordinate_user(

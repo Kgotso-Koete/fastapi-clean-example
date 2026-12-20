@@ -11,6 +11,10 @@ from app.base.core.queries.query_support.sorting import SortingOrder, SortingPar
 from app.base.outbound.exceptions import ReaderError
 from app.base.outbound.persistence_sqla.mappings.user import users_table
 from app.modules.organizations.core.common.entities.organization import OrganizationId
+from app.modules.organizations.core.common.ports.membership_export_reader import (
+    MembershipExportQm,
+    MembershipExportReader,
+)
 from app.modules.organizations.core.queries.ports.organization_reader import (
     InvitationQm,
     ListMyInvitationsQm,
@@ -42,7 +46,9 @@ def _order_by(table: Table, sorting: SortingParams) -> tuple[ColumnElement[Any],
     return sorting_column.desc(), id_column.desc()
 
 
-class SqlaOrganizationReader(OrganizationReader):
+class SqlaOrganizationReader(OrganizationReader, MembershipExportReader):
+    # MembershipExportReader too (docs/plans/17-security.md, Decision 76): the export's read is a
+    # port of its own in core/common, but the same tables, so the same adapter.
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
@@ -191,10 +197,12 @@ class SqlaOrganizationReader(OrganizationReader):
     ) -> ListMyInvitationsQm:
         # users is joined as the INVITER (via invited_by_user_id), purely for
         # their username -- the invitee is the caller themselves.
+        # An outer join (docs/plans/17-security.md, Step 5a): an inviter whose account was deleted
+        # leaves invited_by_user_id NULL, and the invitation must still be listed, with no username.
         inviter = users_table.alias("inviter")
-        from_clause = _memberships.join(_organizations, _organizations.c.id == _memberships.c.organization_id).join(
-            inviter, inviter.c.id == _memberships.c.invited_by_user_id
-        )
+        from_clause = _memberships.join(
+            _organizations, _organizations.c.id == _memberships.c.organization_id
+        ).outerjoin(inviter, inviter.c.id == _memberships.c.invited_by_user_id)
         # Only the caller's own, still-PENDING, UNEXPIRED rows -- an accepted
         # row is a membership (list_for_user), not an invitation, and an
         # expired one can no longer be accepted. Expiry is compared against
@@ -244,3 +252,54 @@ class SqlaOrganizationReader(OrganizationReader):
             limit=pagination.limit,
             offset=pagination.offset,
         )
+
+    async def list_memberships_for_export(
+        self,
+        user_id: UserId,
+        *,
+        limit: int,
+        offset: int,
+    ) -> list[MembershipExportQm]:
+        # The caller's data export (docs/plans/17-security.md, Step 5b-2): every row of theirs,
+        # whatever its state, so no accepted/expiry filter. The inviter is outer-joined, like
+        # list_invitations_for_user, so a row whose inviter was deleted (Step 5a) is still exported.
+        inviter = users_table.alias("inviter")
+        from_clause = _memberships.join(
+            _organizations, _organizations.c.id == _memberships.c.organization_id
+        ).outerjoin(inviter, inviter.c.id == _memberships.c.invited_by_user_id)
+        stmt = (
+            select(
+                _memberships.c.id,
+                _memberships.c.organization_id,
+                _organizations.c.name.label("organization_name"),
+                _memberships.c.role,
+                inviter.c.username.label("invited_by_username"),
+                _memberships.c.created_at,
+                _memberships.c.accepted_at,
+                _memberships.c.expires_at,
+            )
+            .select_from(from_clause)
+            .where(_memberships.c.user_id == user_id)
+            # Oldest first, with the id as a tie-breaker, so page after page never shuffles rows
+            # that share a created_at.
+            .order_by(_memberships.c.created_at.asc(), _memberships.c.id.asc())
+            .limit(limit)
+            .offset(offset)
+        )
+        try:
+            rows = (await self._session.execute(stmt)).all()
+        except SQLAlchemyError as e:
+            raise ReaderError from e
+        return [
+            MembershipExportQm(
+                membership_id=row.id,
+                organization_id=row.organization_id,
+                organization_name=row.organization_name,
+                role=row.role,
+                invited_by_username=row.invited_by_username,
+                created_at=row.created_at,
+                accepted_at=row.accepted_at,
+                expires_at=row.expires_at,
+            )
+            for row in rows
+        ]

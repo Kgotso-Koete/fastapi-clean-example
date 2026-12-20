@@ -60,7 +60,8 @@ class InvitationQm(TypedDict):
     # organization is before deciding to accept.
     organization_description: str
     role: OrganizationRole  # the role being offered
-    invited_by_username: str
+    # None once the inviter's account is deleted (docs/plans/17-security.md, Step 5a).
+    invited_by_username: str | None
     created_at: datetime
     expires_at: datetime  # the invitee's deadline to accept
 

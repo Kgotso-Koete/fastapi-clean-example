@@ -847,6 +847,28 @@ Make the `EventDispatcher` provider dynamic based on the injected settings:
 
 ## Human checks
 
+**Since plan 17 (Step 2c), every POST, PUT, PATCH and DELETE outside `/public` needs a CSRF token, logging in included.** These checks were written before that and send none, so to run them as written, switch the CSRF check off for the session (`docs/plans/17-security.md`, Decision 55). Add this line at the end of `.secrets`:
+
+```
+CSRF_ENABLED=false
+```
+
+Then stop the stack, and start it again with the new setting:
+
+```shell
+make down
+```
+
+- `make down` stops and removes the stack's containers. The next `make upd` starts a fresh database, filled again by the seed script when `SEED_DB_WITH_TEST_DATA=true` (Postgres keeps its data in an anonymous volume, which a new `up` doesn't reuse).
+
+```shell
+make upd
+```
+
+- `make upd` writes a fresh `.env` from `env.example` and `.secrets`, then starts the stack in the background.
+
+When you're done, remove the line from `.secrets` and run `make down` and `make upd` again. These checks test this plan's features, not the CSRF check; plan 17's D2 checks cover that, and show how a client follows the token contract.
+
 These checks run against the code as it is today. The asyncio dispatchers and `EVENT_DISPATCH_MODE` described above were later replaced by `HybridEventDispatcher`, Celery and the transactional outbox (see `docs/plans/3-celery-redis-events.md` and `docs/plans/4-transactional-outbox.md`). So with the default `CELERY_ENABLED=true`, the welcome email is written by the `worker` container, a few seconds after sign-up (`CELERY_DRAIN_OUTBOX_INTERVAL_SECONDS=3`), not by `app`.
 
 ### Setup

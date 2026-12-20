@@ -7,11 +7,14 @@ from app.base.core.commands.activate_user import ActivateUser
 from app.base.core.commands.create_user import CreateUser
 from app.base.core.commands.deactivate_user import DeactivateUser
 from app.base.core.commands.grant_admin import GrantAdmin
+from app.base.core.commands.notifying_set_user_password import NotifyingSetUserPassword
+from app.base.core.commands.ports.expired_data_purger import ExpiredDataPurger
 from app.base.core.commands.ports.flusher import Flusher
 from app.base.core.commands.ports.outbox_repository import OutboxRepository
 from app.base.core.commands.ports.transaction_manager import TransactionManager
 from app.base.core.commands.ports.user_tx_storage import UserTxStorage
 from app.base.core.commands.ports.utc_timer import UtcTimer
+from app.base.core.commands.purge_expired_data import PurgeExpiredData
 from app.base.core.commands.revoke_admin import RevokeAdmin
 from app.base.core.commands.set_user_password import SetUserPassword
 from app.base.core.common.authorization.current_user_service import CurrentUserService
@@ -28,8 +31,10 @@ from app.base.core.queries.list_users import ListUsers
 from app.base.core.queries.ports.user_reader import UserReader
 from app.base.main.cli.access_revoker import CliAccessRevoker
 from app.base.main.cli.identity_provider import CliIdentityProvider
+from app.base.main.cli.rate_limited_identity_provider import RateLimitedCliIdentityProvider
 from app.base.main.config.settings import PasswordHasherSettings
 from app.base.main.ioc.outbound import CeleryProvider, HasherThreadPoolProvider, PersistenceSqlaProvider
+from app.base.main.ioc.rate_limits import RateLimitProvider
 from app.base.main.modules import UNITS, Unit, check_needs, collect_providers, collect_subscriptions
 from app.base.outbound.adapters.bcrypt_password_hasher import (
     BcryptPasswordHasher,
@@ -37,6 +42,7 @@ from app.base.outbound.adapters.bcrypt_password_hasher import (
     HasherThreadPoolExecutor,
 )
 from app.base.outbound.adapters.hybrid_event_dispatcher import HybridEventDispatcher
+from app.base.outbound.adapters.sqla_expired_data_purger import SqlaExpiredDataPurger
 from app.base.outbound.adapters.sqla_flusher import SqlaFlusher
 from app.base.outbound.adapters.sqla_outbox_repository import SqlaOutboxRepository
 from app.base.outbound.adapters.sqla_transaction_manager import SqlaTransactionManager
@@ -101,7 +107,10 @@ class CliProvider(Provider):
             semaphore_wait_timeout_s=settings.SEMAPHORE_WAIT_TIMEOUT_S,
         )
 
-    identity_provider = provide(CliIdentityProvider, provides=IdentityProvider)
+    # The login limit per username (docs/plans/17-security.md, Step 1e): IdentityProvider is the
+    # rate-limited wrapper, which asks for the original CliIdentityProvider to check the password.
+    cli_identity_provider = provide(CliIdentityProvider)
+    identity_provider = provide(RateLimitedCliIdentityProvider, provides=IdentityProvider)
     user_finder = provide(SqlaUserFinder, provides=UserFinder)
     authz_user_finder = provide(SqlaUserTxStorage, provides=AuthzUserFinder)
     auth_session_tx_storage = provide(AuthSessionSqlaTxStorage)
@@ -118,10 +127,16 @@ class CliProvider(Provider):
     # Commands
     create_user = provide(CreateUser)
     set_user_password = provide(SetUserPassword)
+    # SetUserPassword, then "your password was changed" to the owner (docs/plans/17-security.md,
+    # Step 4h; Decision 71).
+    notifying_set_user_password = provide(NotifyingSetUserPassword)
     grant_admin = provide(GrantAdmin)
     revoke_admin = provide(RevokeAdmin)
     activate_user = provide(ActivateUser)
     deactivate_user = provide(DeactivateUser)
+    # `retention purge`, run by cron (docs/plans/17-security.md, Step 5f).
+    expired_data_purger = provide(SqlaExpiredDataPurger, provides=ExpiredDataPurger)
+    purge_expired_data = provide(PurgeExpiredData)
 
     # Query Ports
     user_reader = provide(SqlaUserReader, provides=UserReader)
@@ -171,6 +186,9 @@ def get_cli_providers(units: Sequence[Unit] = UNITS) -> tuple[Provider, ...]:
         HasherThreadPoolProvider(),
         PersistenceSqlaProvider(),
         CeleryProvider(),
+        # The abuse limits' shared bindings (docs/plans/17-security.md, Decision 35), for the CLI
+        # login's limit per username. The web-only WebRateLimitProvider is left out.
+        RateLimitProvider(),
         # Every registered unit's CLI providers, in registration order
         # (docs/plans/16-modular-monolith.md, "The registry").
         *collect_providers(unit.CLI_PROVIDERS for unit in units),

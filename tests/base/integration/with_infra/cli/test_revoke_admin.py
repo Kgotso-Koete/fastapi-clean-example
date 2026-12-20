@@ -1,9 +1,13 @@
 import uuid
 
+import pytest
 from click.testing import CliRunner
 
 from app.base.core.common.entities.user import User
 from app.base.main.cli.root_group import root_group
+
+# A SUPER_ADMIN taking ADMIN away, from the CLI (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D2.AD.J3.A2")
 
 
 def test_returns_0_and_revokes_admin_from_a_subordinate_admin(

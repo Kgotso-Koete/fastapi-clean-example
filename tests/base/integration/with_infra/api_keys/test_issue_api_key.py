@@ -19,7 +19,13 @@ from tests.base.integration.with_infra.factories import create_user_with_passwor
 ISSUE_API_KEY_ENDPOINT = "/v1/api-keys/"
 _STARTUP_TIMEOUT_S = 30
 
+# Getting an API key (docs/plans/user-stories/account-user-stories.md).
+pytestmark = pytest.mark.story("USR.D3.IN.J1.A2")
 
+
+# Also SEC.D6.AT.J1.A2: the row a stolen database would show holds the hash, never the key
+# (docs/plans/17-security.md, Step 6f).
+@pytest.mark.story("SEC.D6.AT.J1.A2")
 @pytest.mark.asyncio
 async def test_returns_201_with_a_raw_key_that_is_never_the_stored_hash(
     it_session: AsyncSession,

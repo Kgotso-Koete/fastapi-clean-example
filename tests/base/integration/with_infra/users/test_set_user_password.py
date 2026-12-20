@@ -1,11 +1,15 @@
 import httpx2
+import pytest
+from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.core.common.entities.types_ import UserRole
 from app.base.core.common.entities.user import User
 from app.base.core.common.services.user import UserService
 from app.base.core.common.value_objects.raw_password import RawPassword
+from tests.base.integration.with_infra.account.constants import PROFILE_ENDPOINT
 from tests.base.integration.with_infra.authentication import authenticate
+from tests.base.integration.with_infra.csrf import follow_csrf_contract
 from tests.base.integration.with_infra.factories import (
     create_raw_password,
     create_raw_user_id,
@@ -14,6 +18,9 @@ from tests.base.integration.with_infra.factories import (
     create_user_with_password,
 )
 from tests.base.integration.with_infra.users.constants import USERS_ENDPOINT
+
+# An admin setting someone's password (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D1.AD.J2.A3")
 
 
 async def test_returns_204_and_sets_password(
@@ -136,6 +143,8 @@ async def test_returns_204_and_sets_admin_password_when_super_admin(
     assert await it_user_service.is_password_valid(target, RawPassword(new_password))
 
 
+# Also proves nobody can change a SUPER_ADMIN through the app.
+@pytest.mark.story("ADM.D2.AD.J3.A3")
 async def test_returns_403_when_super_admin_targets_super_admin(
     it_client: httpx2.AsyncClient,
     it_session: AsyncSession,
@@ -167,3 +176,34 @@ async def test_returns_404_when_user_not_found(
     r = await it_client.put(f"{USERS_ENDPOINT}{create_raw_user_id()}/password/", json=payload)
 
     assert r.status_code == 404
+
+
+# SEC.D4.AT.J1.A2 (docs/plans/17-security.md, Step 4f), an abuse case: an attacker wants to keep using
+# an account after an admin has set a new password on it, so that the owner's call for help doesn't
+# shut them out. The target's own client stands in for the attacker's browser, logged in before the
+# admin acts.
+@pytest.mark.story("SEC.D4.AT.J1.A2")
+async def test_setting_a_password_ends_the_users_existing_session(
+    it_client: httpx2.AsyncClient,
+    it_fastapi_app: FastAPI,
+    it_session: AsyncSession,
+    it_admin: User,
+    it_user_service: UserService,
+) -> None:
+    password = create_raw_password()
+    target = await create_user_with_password(it_user_service, raw_password=password)
+    it_session.add(target)
+    await it_session.commit()
+    async with httpx2.AsyncClient(
+        transport=httpx2.ASGITransport(app=it_fastapi_app), base_url="http://test"
+    ) as targets_client:
+        await follow_csrf_contract(targets_client)
+        await authenticate(targets_client, target.username.value, password)
+        # The session works before the admin acts.
+        assert (await targets_client.get(PROFILE_ENDPOINT)).status_code == 200
+
+        r = await it_client.put(f"{USERS_ENDPOINT}{target.id_}/password/", json={"password": create_raw_password()})
+        assert r.status_code == 204
+
+        # The same session, the same request: ended, as for any session that has ended.
+        assert (await targets_client.get(PROFILE_ENDPOINT)).status_code == 401

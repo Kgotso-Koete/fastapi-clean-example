@@ -83,6 +83,22 @@ class UserService:
             hashed_password=user.password_hash,
         )
 
+    async def hash_password_for_timing(self, raw_password: RawPassword) -> None:
+        """
+        Spends the password work a login spends, for a login whose user doesn't exist
+        (docs/plans/17-security.md, Steps 3c and 3d; Decision 60; SEC.D3.AT.J1.A3, A4).
+
+        Checking a password is slow on purpose (bcrypt, about a quarter of a second). With no user
+        there's no hash to check against, so without this a login for an unknown username answers
+        in milliseconds and one with a wrong password in about 250 ms: a script timing the answers
+        could list every real username. Hashing the typed password once, and throwing the result
+        away, costs what checking it costs, as Django's login does for a user that doesn't exist
+        (https://github.com/django/django/blob/9e2e5a31e2ef2e8673d3c2a38d2a391dbf42cf23/django/contrib/auth/__init__.py#L391-L399).
+        It always uses the configured hasher, so a later change to its cost or pepper keeps both
+        cases matched.
+        """
+        await self._password_hasher.hash(raw_password)
+
     async def change_password(
         self,
         user: User,

@@ -23,6 +23,11 @@ from tests.base.unit.core.common.services.factories import (
 from tests.base.unit.core.common.services.mock_types import PasswordHasherMock
 
 
+# The story markers below map each test to the account and admin stories it proves
+# (docs/plans/user-stories/account-user-stories.md, admin-user-stories.md).
+@pytest.mark.story("USR.D1.US.J1.A1")
+@pytest.mark.story("USR.D1.SY.J1.A1")
+@pytest.mark.story("ADM.D1.AD.J1.A1")
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "role",
@@ -71,6 +76,7 @@ async def test_creates_active_user_with_hashed_password(
     assert event.occurred_at == created_at.value
 
 
+@pytest.mark.story("ADM.D1.AD.J1.A1")
 @pytest.mark.asyncio
 async def test_creates_inactive_user_if_specified(password_hasher: PasswordHasherMock) -> None:
     sut = create_user_service(password_hasher=password_hasher)
@@ -97,6 +103,8 @@ async def test_creates_inactive_user_if_specified(password_hasher: PasswordHashe
     assert user.updated_at == created_at
 
 
+@pytest.mark.story("ADM.D1.AD.J1.A1")
+@pytest.mark.story("ADM.D2.AD.J3.A3")
 @pytest.mark.asyncio
 async def test_fails_to_create_user_with_unassignable_role() -> None:
     sut = create_user_service()
@@ -118,6 +126,7 @@ async def test_fails_to_create_user_with_unassignable_role() -> None:
         )
 
 
+@pytest.mark.story("USR.D1.US.J2.A1")
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("password", "expected"),
@@ -140,6 +149,24 @@ async def test_checks_password_authenticity(password: str, expected: bool) -> No
     assert await sut.is_password_valid(user, create_raw_password(password)) is expected
 
 
+@pytest.mark.asyncio
+@pytest.mark.story("SEC.D3.AT.J1.A3")
+@pytest.mark.story("SEC.D3.AT.J1.A4")
+async def test_hash_password_for_timing_hashes_the_password_once(password_hasher: PasswordHasherMock) -> None:
+    # docs/plans/17-security.md, Steps 3c and 3d (Decision 60): a login whose username doesn't
+    # exist has no hash to check the password against, so it hashes the typed password once, as
+    # Django does, and throws the result away. That costs what checking a real password costs, so
+    # an attacker can't tell the two cases apart by how long the answer takes.
+    sut = create_user_service(password_hasher=password_hasher)
+    raw_password = create_raw_password()
+
+    await sut.hash_password_for_timing(raw_password)
+
+    password_hasher.hash.assert_awaited_once_with(raw_password)
+
+
+@pytest.mark.story("USR.D2.US.J3.A3")
+@pytest.mark.story("ADM.D1.AD.J2.A3")
 @pytest.mark.asyncio
 async def test_changes_password() -> None:
     sut = create_user_service()
@@ -166,6 +193,8 @@ async def test_changes_password() -> None:
     assert user.updated_at == updated_at
 
 
+@pytest.mark.story("ADM.D2.AD.J3.A1")
+@pytest.mark.story("ADM.D2.AD.J3.A2")
 @pytest.mark.parametrize(
     ("initial_role", "target_is_admin", "expected_role"),
     [
@@ -191,6 +220,8 @@ def test_set_role_changes_role_when_needed(
     assert user.updated_at == updated_at
 
 
+@pytest.mark.story("ADM.D2.AD.J3.A1")
+@pytest.mark.story("ADM.D2.AD.J3.A2")
 @pytest.mark.parametrize(
     ("role", "is_admin"),
     [
@@ -215,6 +246,7 @@ def test_set_role_does_nothing_when_already_in_target_role(
     assert user.updated_at == created_at
 
 
+@pytest.mark.story("ADM.D2.AD.J3.A3")
 @pytest.mark.parametrize(
     "is_admin",
     [True, False],
@@ -231,6 +263,8 @@ def test_preserves_super_admin_role(is_admin: bool) -> None:
     assert user.updated_at == created_at
 
 
+@pytest.mark.story("ADM.D1.AD.J2.A1")
+@pytest.mark.story("ADM.D1.AD.J2.A2")
 @pytest.mark.parametrize(
     ("initial_state", "target_state"),
     [
@@ -255,6 +289,8 @@ def test_set_activation_changes_state_when_needed(
     assert user.updated_at == updated_at
 
 
+@pytest.mark.story("ADM.D1.AD.J2.A1")
+@pytest.mark.story("ADM.D1.AD.J2.A2")
 @pytest.mark.parametrize(
     "state",
     [
@@ -276,6 +312,7 @@ def test_set_activation_does_nothing_when_already_in_target_state(state: bool) -
     assert user.updated_at == created_at
 
 
+@pytest.mark.story("ADM.D2.AD.J3.A3")
 @pytest.mark.parametrize(
     "is_active",
     [True, False],

@@ -58,7 +58,10 @@ class OrganizationMembership(Entity[OrganizationMembershipId]):
         self.organization_id = organization_id
         self.user_id = user_id
         self.role = role
-        self.invited_by_user_id = invited_by_user_id
+        # Every new invitation has a sender, so the constructor asks for one; once that account is
+        # deleted, the reference is cleared (None) and the invitation or membership stays
+        # (docs/plans/17-security.md, Step 5a; SEC.D5.US.J1.A3).
+        self.invited_by_user_id: UserId | None = invited_by_user_id
         self._created_at = created_at
         # Goes through the property setter below, NOT a SQLAlchemy
         # composite() -- see the accepted_at docstring for why.

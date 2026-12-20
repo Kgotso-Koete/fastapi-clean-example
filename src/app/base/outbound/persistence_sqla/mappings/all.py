@@ -28,6 +28,8 @@ from app.base.outbound.persistence_sqla.mappings.api_key import map_api_keys_tab
 from app.base.outbound.persistence_sqla.mappings.auth_session import map_auth_sessions_table
 from app.base.outbound.persistence_sqla.mappings.composite.registry import patch_composite
 from app.base.outbound.persistence_sqla.mappings.outbox_message import map_event_outbox_table
+from app.base.outbound.persistence_sqla.mappings.password_reset_token import map_password_reset_tokens_table
+from app.base.outbound.persistence_sqla.mappings.rate_limit_bucket import map_rate_limit_buckets_table
 from app.base.outbound.persistence_sqla.mappings.user import map_users_table
 from app.base.outbound.persistence_sqla.registry import mapper_registry
 
@@ -53,6 +55,10 @@ def map_tables(*, module_mappings: Sequence[Callable[[], None]]) -> None:
     map_auth_sessions_table()
     map_event_outbox_table()
     map_api_keys_table()
+    # The abuse-limit counts (docs/plans/17-security.md, Step 1c).
+    map_rate_limit_buckets_table()
+    # The password-reset tokens (docs/plans/17-security.md, Step 4b).
+    map_password_reset_tokens_table()
     # Then each registered unit's tables, after base's, which they may reference.
     for map_unit_tables in module_mappings:
         map_unit_tables()

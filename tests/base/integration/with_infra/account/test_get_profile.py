@@ -1,4 +1,5 @@
 import httpx2
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.core.common.services.user import UserService
@@ -6,6 +7,9 @@ from app.base.core.common.value_objects.description import Description
 from tests.base.integration.with_infra.account.constants import PROFILE_ENDPOINT
 from tests.base.integration.with_infra.authentication import authenticate
 from tests.base.integration.with_infra.factories import create_raw_password, create_user_with_password
+
+# Seeing my own profile (docs/plans/user-stories/account-user-stories.md).
+pytestmark = pytest.mark.story("USR.D2.US.J3.A1")
 
 
 async def test_returns_200_with_the_authenticated_users_own_profile(

@@ -212,6 +212,7 @@ async def test_an_owner_can_remove_another_owner() -> None:
 @pytest.mark.asyncio
 @pytest.mark.story("ORG.D3.OM.J3.A3")
 @pytest.mark.story("ORG.D1.US.J2.A1")
+@pytest.mark.story("SEC.D6.AT.J1.A1")
 async def test_a_non_member_is_told_the_organization_does_not_exist() -> None:
     h = _Harness(caller_role=None)
     target = h.add_member(OrganizationRole.MEMBER)

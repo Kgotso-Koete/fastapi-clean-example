@@ -7,7 +7,6 @@
     - [`src/app/base/inbound/http/users/`](../../../../src/app/base/inbound/http/users/) — admin user-management endpoints
     - [`src/app/base/inbound/http/errors/`](../../../../src/app/base/inbound/http/errors/) — the error-mapping router wrapper and the global exception middleware
     - [`src/app/base/inbound/http/health/`](../../../../src/app/base/inbound/http/health/) — liveness/readiness probes
-    - [`src/app/base/inbound/http/debug/`](../../../../src/app/base/inbound/http/debug/) — a deliberately temporary error-testing endpoint
     - [`src/app/base/inbound/http/auth_cookie_middleware.py`](../../../../src/app/base/inbound/http/auth_cookie_middleware.py) — commits a staged cookie onto the response
 
     > These links resolve when this page is opened as a raw `.md` file in an IDE like VS Code (cmd/ctrl-click follows them straight to the file) — they 404 in the browser here, since the rendered site doesn't serve the source tree itself. That's expected, not a bug.
@@ -26,8 +25,7 @@
 
         subgraph rootmounts["mounted directly on root"]
             redirect["GET / → redirect to /docs"]
-            health["health router (/livez/, /healthz/)"]
-            debug["debug router (/debug/test-error/)"]
+            health["health router (/livez/, /healthz/; /http_error/ only with APP_DEBUG_MODE=true)"]
         end
 
         subgraph v1["make_v1_router() — prefix /api/v1"]
@@ -61,7 +59,7 @@
         style users stroke-width:1px,stroke:#333333
     ```
 
-    > `make_fastapi_root_router()` (in [`root_router.py`](../../../../src/app/base/inbound/http/root_router.py)) mounts a bare `GET /` redirect to `/docs`, the health router, the debug router, and `make_v1_router()` (in [`api_v1_router.py`](../../../../src/app/base/inbound/http/api_v1_router.py)), which itself prefixes everything under it with `/api/v1` and mounts the `account` and `users` routers, then the routers of every registered module it's given (`module_routers`, such as Organizations'). `users` additionally carries a router-level `Depends(APIKeyCookie(name=cookie_name))` dependency — every route under `/api/v1/users` requires the session cookie to be present before any handler body runs, whereas `account`'s own routes (signup/login) are intentionally open. The debug router (`test_error.py`) is explicitly documented as temporary — its own docstring says "Remove this file after testing alerting functionality."
+    > `make_fastapi_root_router()` (in [`root_router.py`](../../../../src/app/base/inbound/http/root_router.py)) mounts a bare `GET /` redirect to `/docs`, the health router, and `make_v1_router()` (in [`api_v1_router.py`](../../../../src/app/base/inbound/http/api_v1_router.py)), which itself prefixes everything under it with `/api/v1` and mounts the `account` and `users` routers, then the routers of every registered module it's given (`module_routers`, such as Organizations'). `users` additionally carries a router-level `Depends(APIKeyCookie(name=cookie_name))` dependency — every route under `/api/v1/users` requires the session cookie to be present before any handler body runs, whereas `account`'s own routes (signup/login) are intentionally open. The health router's `/http_error/` raises an error on purpose, to test alerting, and is mounted only with `APP_DEBUG_MODE=true`; the temporary debug router that did the same in every environment was deleted in plan 17 (`docs/plans/17-security.md`, Step 3a).
 
 ## Anatomy of one route: error mapping
 

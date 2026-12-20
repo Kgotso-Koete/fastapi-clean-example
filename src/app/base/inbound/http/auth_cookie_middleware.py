@@ -41,9 +41,15 @@ class AuthCookieMiddleware(BaseHTTPMiddleware):
 
         value = cast(str | None, staged)
         if value is None:
+            # Deleted with the same flags it was set with (docs/plans/17-security.md, Step 2a;
+            # SEC.D2.AT.J1.A1): a browser ignores the deletion of a __Host- cookie that isn't
+            # itself sent Secure, and the user would stay logged in on that browser.
             response.delete_cookie(
                 key=self._cookie_name,
                 path=self._cookie_path,
+                secure=self._cookie_secure,
+                httponly=self._cookie_httponly,
+                samesite=self._cookie_samesite,
             )
             return response
 

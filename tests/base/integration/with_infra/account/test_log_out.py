@@ -1,4 +1,5 @@
 import httpx2
+import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,6 +9,9 @@ from app.base.outbound.auth_ctx.model import AuthSession
 from tests.base.integration.with_infra.account.constants import AUTH_COOKIE_NAME, LOG_OUT_ENDPOINT
 from tests.base.integration.with_infra.authentication import authenticate
 from tests.base.integration.with_infra.factories import create_raw_now, create_raw_password, create_user_with_password
+
+# Logging out (docs/plans/user-stories/account-user-stories.md).
+pytestmark = pytest.mark.story("USR.D1.US.J2.A3")
 
 
 async def _count_auth_sessions(session: AsyncSession) -> int:

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from starlette import status
 
 from app.base.core.commands.exceptions import UserNotFoundError
+from app.base.core.commands.notifying_set_user_password import NotifyingSetUserPassword
 from app.base.core.commands.set_user_password import SetUserPassword, SetUserPasswordRequest
 from app.base.core.common.authorization.exceptions import AuthorizationError
 from app.base.core.common.exceptions import BusinessTypeError
@@ -61,7 +62,9 @@ def make_set_user_password_router() -> APIRouter:
     async def set_user_password(
         user_id: Annotated[UUID, Path()],
         request_schema: Annotated[SetUserPasswordRequestSchema, Body(openapi_examples=SET_USER_PASSWORD_EXAMPLES)],
-        interactor: FromDishka[SetUserPassword],
+        # The original SetUserPassword, then "your password was changed" to the account's owner
+        # (docs/plans/17-security.md, Step 4h; Decision 71).
+        interactor: FromDishka[NotifyingSetUserPassword],
     ) -> None:
         request = SetUserPasswordRequest(
             user_id=user_id,

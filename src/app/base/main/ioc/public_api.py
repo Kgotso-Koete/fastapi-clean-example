@@ -21,6 +21,7 @@ from app.base.core.queries.list_api_keys import ListApiKeys
 from app.base.core.queries.ports.api_key_reader import ApiKeyReader
 from app.base.main.config.settings import ApiKeySettings, PasswordHasherSettings
 from app.base.main.ioc.outbound import HasherThreadPoolProvider, PersistenceSqlaProvider, RequestProvider
+from app.base.main.ioc.rate_limits import PublicApiRateLimitProvider, RateLimitProvider
 from app.base.main.modules import UNITS, Unit, check_needs, collect_providers
 from app.base.outbound.adapters.api_key_access_revoker import ApiKeyAccessRevoker
 from app.base.outbound.adapters.api_key_identity_provider import ApiKeyIdentityProvider
@@ -168,6 +169,11 @@ def get_public_api_providers(units: Sequence[Unit] = UNITS) -> tuple[Provider, .
         HasherThreadPoolProvider(),
         PersistenceSqlaProvider(),
         RequestProvider(),
+        # The login limits on the route that issues an API key (docs/plans/17-security.md,
+        # Decisions 61 and 62): where the counts are kept and the rules, shared with the web app
+        # and the CLI, then the public API's own wrapper.
+        RateLimitProvider(),
+        PublicApiRateLimitProvider(),
         # Every registered unit's public API providers, in registration order
         # (plan 16, "The registry").
         *collect_providers(unit.PUBLIC_API_PROVIDERS for unit in units),

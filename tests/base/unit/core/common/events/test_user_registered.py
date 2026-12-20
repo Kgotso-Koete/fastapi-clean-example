@@ -6,6 +6,9 @@ import pytest
 from app.base.core.common.entities.types_ import UserId
 from app.base.core.common.events.user_registered import UserRegisteredEvent
 
+# The event behind the welcome email (docs/plans/user-stories/account-user-stories.md).
+pytestmark = pytest.mark.story("USR.D1.SY.J1.A1")
+
 
 class TestUserRegisteredEvent:
     def test_creates_event_with_valid_data(self) -> None:

@@ -188,9 +188,12 @@ ai_research/
 # Files that commands write while the human maintainer and an AI agent work
 # together (file lists, reports): kept locally to examine, never committed.
 logs/
+# HTML and PDF copies exported from the plans and user stories, for reading in
+# a browser: the .md files are the source.
+docs/plans/**/*.html
+docs/plans/**/*.pdf
 
 .constraints.in
 .secrets
-AGENTS.md
 CLAUDE.md
 pylock.toml

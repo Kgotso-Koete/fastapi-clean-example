@@ -22,7 +22,15 @@ set -eu -o pipefail
 # "celery-development" additionally covers services that need both toggles at once
 # (flower, redis-commander): a single service's profiles list is OR-matched
 # against COMPOSE_PROFILES, so that AND has to be computed here instead.
+#
+# A profile names a reason to start services, never a container
+# (docs/plans/17-security.md, Decision 45). Redis has one profile per user of
+# it: "celery", and "rate-limit-redis" when RATE_LIMIT_STORE=redis keeps the
+# abuse-limit counts there, so Redis starts even with CELERY_ENABLED=false.
+# "rate-limit-redis-development" is its AND with development, for
+# redis-commander (Decision 47), like "celery-development".
 celery_enabled=$(grep -E '^CELERY_ENABLED=' .env | tail -1 | cut -d= -f2)
+rate_limit_store=$(grep -E '^RATE_LIMIT_STORE=' .env | tail -1 | cut -d= -f2)
 environment=$(grep -E '^ENVIRONMENT=' .env | tail -1 | cut -d= -f2)
 if [ "$environment" != "development" ] && [ "$environment" != "production" ]; then
   echo "ERROR: ENVIRONMENT must be exactly 'development' or 'production' (got: '$environment')" >&2
@@ -33,6 +41,10 @@ profiles=""
 [ "$environment" = "development" ] && profiles="${profiles}development,"
 if [ "$celery_enabled" != "false" ] && [ "$environment" = "development" ]; then
   profiles="${profiles}celery-development,"
+fi
+[ "$rate_limit_store" = "redis" ] && profiles="${profiles}rate-limit-redis,"
+if [ "$rate_limit_store" = "redis" ] && [ "$environment" = "development" ]; then
+  profiles="${profiles}rate-limit-redis-development,"
 fi
 echo "COMPOSE_PROFILES=${profiles%,}" >> .env
 

@@ -1,5 +1,11 @@
+import pytest
+
 from app.base.core.common.value_objects.description import Description
 from app.base.outbound.persistence_sqla.mappings.composite.description import nullable_description, patch
+
+# A user's description, stored when edited on their profile
+# (docs/plans/user-stories/account-user-stories.md).
+pytestmark = pytest.mark.story("USR.D2.US.J3.A2")
 
 # The original author's nullable-composite recipe, applied to Description
 # (docs/plans/10-profile-editing.md, Step 2). composite() is given

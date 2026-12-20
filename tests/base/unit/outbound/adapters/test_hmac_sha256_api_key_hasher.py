@@ -1,4 +1,11 @@
+import pytest
+
 from app.base.outbound.adapters.hmac_sha256_api_key_hasher import HmacSha256ApiKeyHasher
+
+# A new key is stored only as its keyed hash (docs/plans/user-stories/account-user-stories.md).
+# Also SEC.D6.AT.J1.A2: a key is stored only as this hash, so a stolen copy of the database holds
+# no key that works (docs/plans/17-security.md, Step 6f).
+pytestmark = [pytest.mark.story("USR.D3.IN.J1.A2"), pytest.mark.story("SEC.D6.AT.J1.A2")]
 
 # No fixture/thread-pool ceremony here, unlike BcryptPasswordHasher's tests --
 # HMAC-SHA256 is a deterministic, microsecond-scale operation (see the

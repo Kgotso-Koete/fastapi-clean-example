@@ -14,6 +14,9 @@ from tests.base.integration.with_infra.factories import create_user_with_passwor
 # No /public prefix -- see conftest.py's own note on this.
 API_KEYS_ENDPOINT = "/v1/api-keys/"
 
+# Listing my keys (docs/plans/user-stories/account-user-stories.md).
+pytestmark = pytest.mark.story("USR.D3.IN.J1.A4")
+
 
 async def _issue_key(
     client: httpx2.AsyncClient,

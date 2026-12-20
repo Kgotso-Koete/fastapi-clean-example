@@ -31,6 +31,7 @@ from app.base.main.config.settings import (
     JwtSettings,
     PasswordHasherSettings,
     PostgresSettings,
+    RateLimitSettings,
     RedisSettings,
     SessionSettings,
     SqlaSettings,
@@ -76,12 +77,17 @@ def _make_served_app() -> FastAPI:
         celery_settings=CelerySettings(),
         alert_settings=AlertSettings(),
         organization_settings=OrganizationSettings(),
+        rate_limit_settings=RateLimitSettings(),
     )
     public_app = make_public_api_app(
         password_hasher_settings=_PASSWORD_HASHER,
         postgres_settings=_POSTGRES,
         sqla_settings=_SQLA,
         api_key_settings=ApiKeySettings(),
+        # The login limits on the route that issues an API key (docs/plans/17-security.md,
+        # Decisions 61 and 62).
+        rate_limit_settings=RateLimitSettings(),
+        redis_settings=RedisSettings(),
     )
     app.mount("/public", public_app)
     return app

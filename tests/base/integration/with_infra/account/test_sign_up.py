@@ -30,6 +30,9 @@ from tests.base.integration.with_infra.factories import (
 )
 from tests.base.integration.with_infra.spy_email_sender import SpyEmailSender
 
+# Signing up (docs/plans/user-stories/account-user-stories.md).
+pytestmark = pytest.mark.story("USR.D1.US.J1.A1")
+
 
 @pytest.fixture
 def it_spy_email_sender() -> SpyEmailSender:
@@ -43,6 +46,8 @@ def it_di_overrides(it_spy_email_sender: SpyEmailSender) -> Sequence[Provider]:
     return (provider,)
 
 
+# Also proves the welcome email is queued in the same transaction as the account.
+@pytest.mark.story("USR.D1.SY.J1.A1")
 async def test_returns_200_and_creates_user(
     it_client: httpx2.AsyncClient,
     it_session: AsyncSession,
@@ -169,3 +174,25 @@ async def test_returns_403_when_already_authenticated(
     # Step 5, item 6).
     count = await it_session.scalar(select(func.count()).select_from(User))
     assert count == 1
+
+
+# SEC.D3.AT.J2.A2 (docs/plans/17-security.md, Step 3e), an abuse case: an attacker wants to put a
+# line break in a value that gets logged, so that they forge log lines that mislead whoever
+# investigates. A username reaches the logs and the alert emails, so one with a line break is
+# refused at the door and never stored. Built before plan 17: no RED possible.
+@pytest.mark.story("SEC.D3.AT.J2.A2")
+async def test_returns_400_and_stores_nothing_when_the_username_holds_a_line_break(
+    it_client: httpx2.AsyncClient,
+    it_session: AsyncSession,
+) -> None:
+    payload = {
+        "username": "peter\nINFO admin",
+        "email": create_raw_email(),
+        "phone_number": create_raw_phone_number(),
+        "password": create_raw_password(),
+    }
+
+    r = await it_client.post(SIGN_UP_ENDPOINT, json=payload)
+
+    assert r.status_code == 400
+    assert await it_session.scalar(select(func.count()).select_from(User)) == 0

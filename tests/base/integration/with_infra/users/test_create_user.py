@@ -29,6 +29,9 @@ from tests.base.integration.with_infra.factories import (
 from tests.base.integration.with_infra.spy_email_sender import SpyEmailSender
 from tests.base.integration.with_infra.users.constants import USERS_ENDPOINT
 
+# An admin creating an account (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D1.AD.J1.A1")
+
 
 @pytest.fixture
 def it_spy_email_sender() -> SpyEmailSender:
@@ -42,6 +45,8 @@ def it_di_overrides(it_spy_email_sender: SpyEmailSender) -> Sequence[Provider]:
     return (provider,)
 
 
+# Also proves the welcome email is queued for an account an admin creates.
+@pytest.mark.story("USR.D1.SY.J1.A1")
 async def test_returns_201_and_creates_user(
     it_client: httpx2.AsyncClient,
     it_session: AsyncSession,

@@ -7,6 +7,9 @@ from tests.base.unit.core.commands.api_keys.factories import FakeApiKeyReader
 from tests.base.unit.core.common.authorization.factories import create_current_user_service
 from tests.base.unit.core.common.services.factories import create_user
 
+# Listing my keys (docs/plans/user-stories/account-user-stories.md).
+pytestmark = pytest.mark.story("USR.D3.IN.J1.A4")
+
 
 def _make_request(
     *,

@@ -190,6 +190,7 @@ async def test_a_member_cannot_update_the_organization() -> None:
 
 
 @pytest.mark.story("ORG.D1.US.J2.A1")
+@pytest.mark.story("SEC.D6.AT.J1.A1")
 async def test_a_non_member_is_told_the_organization_does_not_exist() -> None:
     # 404 rather than 403, as everywhere in this context.
     h = _Harness(caller_role=None)

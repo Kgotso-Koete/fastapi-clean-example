@@ -14,6 +14,28 @@ class AppSettings(BaseModel):
     DEBUG_MODE: bool = False
     LOGGING_LEVEL: LoggingLevel = LoggingLevel.INFO
     LOG_FORMAT: Literal["human", "json"] = "human"  # <-- NEW LINE
+    # The guest list of reverse proxies (our own nginx, a cloud load balancer)
+    # whose X-Forwarded-For header the app may believe about a client's real IP
+    # address (docs/plans/17-security.md, Step 0a).
+    #
+    # Behind a proxy, every connection the app sees comes from the proxy, so
+    # proxies write the real client's address into X-Forwarded-For, like a
+    # forwarded email naming the original sender in its body. But that header
+    # is just text anyone can send: a client reaching the app directly could
+    # claim a fresh address on every request and dodge the per-IP rate limits
+    # (threat SEC.D1.T5). So it's believed only when the connection comes
+    # straight from an address listed here.
+    #
+    # List only the last stop before the app (for example nginx's Docker
+    # network range, "172.18.0.0/16"), never every proxy on the internet: in a
+    # Cloudflare -> nginx -> app chain, only nginx goes here, and nginx is the
+    # one told to trust Cloudflare.
+    #
+    # Kept as uvicorn's own comma-separated text (its --forwarded-allow-ips
+    # format), because uvicorn's ProxyHeadersMiddleware takes it as is. Empty,
+    # the default, means "no proxy in front: believe nobody's header", the safe
+    # choice on a laptop or wherever clients reach the app directly.
+    TRUSTED_PROXIES: str = ""
     # Bare ENVIRONMENT (no APP_ prefix, unlike every other field here) --
     # the same variable docker-compose.yml/Makefile/Dockerfile already
     # read, via validation_alias rather than AppEnvConfig's env_prefix.
@@ -79,10 +101,26 @@ class JwtSettings(BaseModel):
 class SessionSettings(BaseModel):
     TTL_MIN: int = Field(ge=1, default=5)
     REFRESH_THRESHOLD_RATIO: float = Field(gt=0, lt=1, default=0.2)
+    # The absolute session lifetime (docs/plans/17-security.md, Step 2b; SEC.D2.AT.J1.A6): however
+    # often it's used, a session ends this many minutes after its login, 8 hours by default (OWASP
+    # Session Management: a working day). TTL_MIN above is the idle limit, which every use near its
+    # end pushes forward; without this one, a stolen cookie kept busy would never stop working.
+    ABSOLUTE_TTL_MIN: int = Field(ge=1, default=480)
+    # Its switch (docs/plans/17-security.md, Decision 55): on by default; off only to compare the
+    # app with and without the absolute lifetime on a laptop. Production refuses to start with it
+    # off (production_safety.py).
+    ABSOLUTE_TTL_ENABLED: bool = True
 
     @property
     def ttl(self) -> timedelta:
         return timedelta(minutes=self.TTL_MIN)
+
+    @property
+    def absolute_ttl(self) -> timedelta | None:
+        """The absolute lifetime, or None when it's switched off: then only the idle limit applies."""
+        if not self.ABSOLUTE_TTL_ENABLED:
+            return None
+        return timedelta(minutes=self.ABSOLUTE_TTL_MIN)
 
 
 class CookieSettings(BaseModel):
@@ -93,6 +131,40 @@ class CookieSettings(BaseModel):
     SAMESITE: Literal["lax", "strict", "none"] = "lax"
 
 
+class SecurityHeadersSettings(BaseModel):
+    """
+    The security headers (docs/plans/17-security.md, Step 2d; SEC.D2.AT.J1.A3). ENABLED is their
+    switch (Decision 55): on by default; off only to compare a browser's behaviour with and
+    without them on a laptop, and production refuses to start with it off.
+    """
+
+    ENABLED: bool = True
+
+
+class MetricsSettings(BaseModel):
+    """
+    Who may read /metrics (docs/plans/17-security.md, Step 3f; Decision 65; SEC.D3.AT.J1.A5).
+
+    TOKEN is a secret the monitoring system sends as `Authorization: Bearer <token>`, which
+    Prometheus supports in its scrape config. When it's set, /metrics answers anyone else exactly as
+    a route that doesn't exist would. Empty, the default, leaves /metrics open, so the local
+    Prometheus reads it as before; production refuses to start without a token of at least 32
+    characters, like JWT_SECRET and PASSWORD_PEPPER.
+    """
+
+    TOKEN: str = ""
+
+
+class CsrfSettings(BaseModel):
+    """
+    The CSRF check (docs/plans/17-security.md, Step 2c; SEC.D2.AT.J1.A2). ENABLED is its switch
+    (Decision 55): on by default; off only to compare the app's behaviour with and without the
+    check on a laptop, and production refuses to start with it off.
+    """
+
+    ENABLED: bool = True
+
+
 class RedisSettings(BaseModel):
     """
     Connection details for the Redis instance used as Celery's message
@@ -100,12 +172,20 @@ class RedisSettings(BaseModel):
     *same* Redis instance (Redis supports several, numbered from 0) --
     keeping the broker's queue data and the result backend's task-outcome
     data in separate databases avoids their keys colliding with each other.
+
+    The same server also holds the abuse-limit counts when RATE_LIMIT_STORE=redis
+    (docs/plans/17-security.md, Step 1k; Decisions 45 and 46), in a box of their
+    own, RATE_LIMIT_DB. The server and these settings are shared; each user of
+    Redis opens its own client on its own box.
     """
 
     HOST: str = "redis"
     PORT: int = 6379
     DB: int = 0
     RESULT_DB: int = 1
+    # The abuse-limit counts' own box, after Celery's two, so a FLUSHDB on one
+    # never wipes the other and Redis Commander shows them apart (Decision 46).
+    RATE_LIMIT_DB: int = Field(ge=0, default=2)
     PASSWORD: str = ""
 
     @property
@@ -200,6 +280,116 @@ class AlertSettings(BaseModel):
     @property
     def bcc_emails(self) -> list[str]:
         return _split_emails(self.BCC_EMAILS)
+
+
+class RateLimitSettings(BaseModel):
+    """
+    The abuse limits (docs/plans/17-security.md, D1; Decision 33), one block in .env under the
+    RATE_LIMIT_ prefix. Each field arrives with the step that first uses it.
+
+    The login limits count failed logins only: a successful login clears its username's count and
+    gives back its hit on the IP address's count (Decision 30). Each `ge=1` stops a value that
+    makes no sense (a limit of 0 would refuse every login) at start-up, naming the setting.
+    """
+
+    # Failed logins one username may have within the login window before further attempts get
+    # 429 (SEC.D1.AT.J1.A1). The plan's default, judged within OWASP's and NIST's bounds.
+    LOGIN_PER_USERNAME: int = Field(ge=1, default=10)
+    # Failed logins one IP address may have within the login window (SEC.D1.AT.J1.A2). Three
+    # times the per-username limit, so an office or school behind one address isn't limited by
+    # a few people mistyping their passwords.
+    LOGIN_PER_IP: int = Field(ge=1, default=30)
+    # The login window in seconds, 15 minutes by default. Also the Retry-After a refused login is
+    # given: the whole window, a fixed value, never a countdown (OWASP Authentication Cheat Sheet).
+    LOGIN_WINDOW_S: int = Field(ge=1, default=900)
+    # How many leading bits of an IPv6 address count as one caller (Step 1a): an internet
+    # provider hands one connection a whole /64, so per address would let one attacker use a
+    # fresh address on every request. 56 is stricter against a determined home attacker.
+    IPV6_PREFIX_LENGTH: int = Field(ge=1, le=128, default=64)
+    # Sign-up attempts one IP address may make within the sign-up window (SEC.D1.AT.J1.A3). Every
+    # attempt counts, successful ones too: a script's sign-ups all succeed. OWASP's example is 3;
+    # 10 lets an office or school behind one address sign several people up in an hour.
+    SIGNUP_PER_IP: int = Field(ge=1, default=10)
+    # The sign-up window in seconds, an hour by default, and the Retry-After a refused sign-up gets.
+    SIGNUP_WINDOW_S: int = Field(ge=1, default=3600)
+    # The request limits (Step 1g; SEC.D1.AT.J2.A1 and J2.A4), for every route but the two health
+    # probes (Decision 39), like an nginx `limit_req` on the whole server. Two windows each, a
+    # minute for bursts and an hour for a slow, steady flood (Decision 4). Per IP address, and per
+    # API key, so one key spread over many addresses is still limited (Decision 38). Generous by
+    # design: they stop floods, not normal use, which the login and sign-up limits watch closely.
+    REQUESTS_PER_IP_PER_MINUTE: int = Field(ge=1, default=300)
+    REQUESTS_PER_IP_PER_HOUR: int = Field(ge=1, default=5000)
+    REQUESTS_PER_KEY_PER_MINUTE: int = Field(ge=1, default=300)
+    REQUESTS_PER_KEY_PER_HOUR: int = Field(ge=1, default=5000)
+    # The largest request body accepted, in bytes (Step 1h; SEC.D1.AT.J2.A2; Decision 40), like
+    # nginx's `client_max_body_size`: a bigger body gets 413 before it's read into memory. 1 MiB
+    # by default, far above any JSON this API takes; a fork that accepts file uploads raises it.
+    MAX_BODY_BYTES: int = Field(ge=1, default=1_048_576)
+    # The most requests one server process works on at once (Step 1i; SEC.D1.AT.J2.A3; Decisions
+    # 5, 41 to 43), like nginx's `limit_conn`: past it, a new request gets 503 with Retry-After: 1
+    # straight away instead of waiting in a queue. Per process, so uvicorn with --workers 4 serves
+    # four times as many. 100 is far above what this API needs in normal use.
+    MAX_REQUESTS_IN_FLIGHT: int = Field(ge=1, default=100)
+    # Where the counts are kept (Step 1k; Decision 50), like choosing where nginx's `limit_req_zone`
+    # lives. "postgres", the default, needs nothing beyond the database the app already has; "redis"
+    # keeps them on the Redis server (REDIS_HOST, REDIS_PORT, box REDIS_RATE_LIMIT_DB), so a counted
+    # request costs no database write. Anything else is refused at start-up, so a typo can't
+    # quietly pick a store.
+    STORE: Literal["postgres", "redis"] = "postgres"
+    # How long the Redis store waits, in seconds, to connect and for each command before it gives
+    # up (Step 1k; Decision 51), like nginx's `proxy_connect_timeout` and `proxy_read_timeout`.
+    # redis-py would otherwise wait forever, so a hung Redis would hang every login. A healthy Redis
+    # answers in well under a millisecond, so 1 second never trips in normal use; raise it for a
+    # hosted Redis far away. Only the Redis store reads it.
+    REDIS_TIMEOUT_SECONDS: float = Field(gt=0, default=1.0)
+    # Each limit's switch (docs/plans/17-security.md, Decision 55): on by default; off only to
+    # compare the app with and without that limit on a laptop, such as a frontend's behaviour
+    # without the login limits. Production refuses to start with any of them off
+    # (production_safety.py). Off means nothing is counted at all, so switching back on starts from
+    # clean counts.
+    # The login limits (RATE_LIMIT_LOGIN_*), on the HTTP login and the CLI's alike.
+    LOGIN_ENABLED: bool = True
+    # The sign-up limit (RATE_LIMIT_SIGNUP_*).
+    SIGNUP_ENABLED: bool = True
+    # The request limits (RATE_LIMIT_REQUESTS_*).
+    REQUESTS_ENABLED: bool = True
+    # The body size limit (RATE_LIMIT_MAX_BODY_BYTES).
+    BODY_SIZE_ENABLED: bool = True
+    # The overload guard (RATE_LIMIT_MAX_REQUESTS_IN_FLIGHT).
+    OVERLOAD_GUARD_ENABLED: bool = True
+
+    @property
+    def login_window(self) -> timedelta:
+        """The login window as a duration, which is what a RateLimitRule takes."""
+        return timedelta(seconds=self.LOGIN_WINDOW_S)
+
+    @property
+    def signup_window(self) -> timedelta:
+        """The sign-up window as a duration, which is what a RateLimitRule takes."""
+        return timedelta(seconds=self.SIGNUP_WINDOW_S)
+
+
+class PasswordResetSettings(BaseModel):
+    """
+    The password reset (docs/plans/17-security.md, Step 4b; SEC.D4.US.J1.A1).
+
+    TOKEN_LIFETIME_MIN is how long a reset link works: 30 minutes by default, as OWASP's Forgot
+    Password cheat sheet asks for a short life, and never more than a day, the NIST limit for
+    emailed codes (SP 800-63B).
+
+    LINK_URL is the address of the frontend page that asks for the new password. The email's link
+    is this address with the token after a `#` (`<LINK_URL>#token=...`): a browser never sends what
+    follows `#` to any server, so the token stays out of server logs and Referer headers. It's a
+    setting, never worked out from the request, so a forged Host header can't point the email at
+    someone else's site. The default suits a frontend running on a laptop (plan 18).
+    """
+
+    TOKEN_LIFETIME_MIN: int = Field(ge=1, le=1440, default=30)
+    LINK_URL: str = "http://localhost:3000/reset-password"
+
+    @property
+    def token_lifetime(self) -> timedelta:
+        return timedelta(minutes=self.TOKEN_LIFETIME_MIN)
 
 
 class ApiKeySettings(BaseModel):

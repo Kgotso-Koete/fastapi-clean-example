@@ -10,6 +10,9 @@ from app.modules.notifications.core.common.events.handlers.send_welcome_email im
     SendWelcomeEmail,
 )
 
+# The welcome email (docs/plans/user-stories/account-user-stories.md).
+pytestmark = pytest.mark.story("USR.D1.SY.J1.A1")
+
 
 class TestSendWelcomeEmail:
     def test_dispatch_mode_is_background(self) -> None:

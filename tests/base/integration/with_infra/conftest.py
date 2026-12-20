@@ -7,11 +7,13 @@ import pytest
 from celery import Celery
 from dishka import Provider, Scope, provide
 from fastapi import FastAPI
+from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 import app.base.main.worker.tasks  # noqa: F401 -- side effect: registers dispatch_event_handler_task on _worker_celery_app below
 from app.base.core.common.services.user import UserService
+from app.base.main.config.loader import load_redis_settings
 from app.base.main.config.settings import AppSettings, CelerySettings
 from app.base.main.modules import UNITS, Unit
 from app.base.main.run import make_app
@@ -21,6 +23,7 @@ from app.base.main.worker import (
 )
 from app.base.main.worker.celery_app import celery_app as _worker_celery_app
 from app.base.outbound.persistence_sqla.registry import mapper_registry
+from tests.base.integration.with_infra.csrf import follow_csrf_contract
 
 LIFESPAN_MANAGER_STARTUP_TIMEOUT_S: Final[int] = 30
 
@@ -113,6 +116,10 @@ async def it_client(it_fastapi_app: FastAPI) -> AsyncIterator[httpx2.AsyncClient
             base_url="http://test",
         ) as client,
     ):
+        # Every write needs a CSRF token (docs/plans/17-security.md, Step 2c), so the client
+        # follows the contract as a frontend does: one token up front, and the fresh one each
+        # login or log-out hands out.
+        await follow_csrf_contract(client)
         yield client
 
 
@@ -149,6 +156,30 @@ async def it_session(
 ) -> AsyncIterator[AsyncSession]:
     async with it_sessionmaker() as session:
         yield session
+
+
+@pytest.fixture
+async def it_rate_limit_redis(allow_destructive: None) -> AsyncIterator[Redis]:
+    """
+    A client on the test stack's Redis box for the abuse-limit counts (docs/plans/17-security.md,
+    Step 1k; Decisions 46 and 49), emptied before the test, as it_db_clean empties the tables.
+
+    FLUSHDB empties only this one box (REDIS_RATE_LIMIT_DB, 2 by default), never Celery's queue
+    in box 0 or its results in box 1. It's still destructive, so it needs the same
+    ALLOW_DESTRUCTIVE_TEST_CLEANUP guard as the table clean-up: only the test stack sets it.
+    """
+    settings = load_redis_settings()
+    client = Redis(
+        host=settings.HOST,
+        port=settings.PORT,
+        password=settings.PASSWORD or None,
+        db=settings.RATE_LIMIT_DB,
+    )
+    try:
+        await client.flushdb()
+        yield client
+    finally:
+        await client.aclose()
 
 
 @pytest.fixture

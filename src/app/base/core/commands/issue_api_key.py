@@ -72,13 +72,23 @@ class IssueApiKey:
 
     async def execute(self, request: IssueApiKeyRequest) -> IssueApiKeyResponse:
         identifier = resolve_username_or_email(request.identifier)
+        # Issuing a key checks a password, so it's a login in all but name and gets the login's
+        # protections (docs/plans/17-security.md, Decision 61; SEC.D3.AT.J1.A4). The password
+        # rules come first, before the user is looked up, as in the HTTP login: a password that
+        # breaks them gets the rule's message for every account, so the message can't show which
+        # ones exist.
+        password = RawPassword(request.password)
         if isinstance(identifier, Email):
             user = await self._user_finder.find_by_email(identifier)
         else:
             user = await self._user_finder.find_by_username(identifier)
         # Same error for "no such user" and "wrong password" -- a different
         # message per case would let a caller enumerate valid usernames.
-        if user is None or not await self._user_service.is_password_valid(user, RawPassword(request.password)):
+        if user is None:
+            # And the same password work, so the time taken can't show it either (Decision 60).
+            await self._user_service.hash_password_for_timing(password)
+            raise InvalidApiKeyCredentialsError
+        if not await self._user_service.is_password_valid(user, password):
             raise InvalidApiKeyCredentialsError
         if not user.is_active:
             raise InvalidApiKeyCredentialsError(API_KEY_ACCOUNT_INACTIVE)

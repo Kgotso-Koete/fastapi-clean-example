@@ -164,9 +164,31 @@ Test file(s) before production file(s) per step (RED -> GREEN -> refactor). No p
 
 ## Human checks
 
+**Since plan 17 (Step 2c), every POST, PUT, PATCH and DELETE outside `/public` needs a CSRF token, logging in included.** These checks were drafted before that and send none. When this plan is built, its checks are rewritten to follow the token contract (plan 17's D2 checks show how). Until then, to run a draft check as written, switch the CSRF check off for the session (`docs/plans/17-security.md`, Decision 55). Add this line at the end of `.secrets`:
+
+```
+CSRF_ENABLED=false
+```
+
+Then stop the stack, and start it again with the new setting:
+
+```shell
+make down
+```
+
+- `make down` stops and removes the stack's containers. The next `make upd` starts a fresh database, filled again by the seed script when `SEED_DB_WITH_TEST_DATA=true` (Postgres keeps its data in an anonymous volume, which a new `up` doesn't reuse).
+
+```shell
+make upd
+```
+
+- `make upd` writes a fresh `.env` from `env.example` and `.secrets`, then starts the stack in the background.
+
+When you're done, remove the line from `.secrets` and run `make down` and `make upd` again.
+
 **(planned -- to run once Sentry is implemented)** These checks are based only on what this plan specifies; adjust them to the shipped code if the implementation differs.
 
-They trigger errors through the existing debug route `GET http://localhost:8000/debug/test-error/` (`src/app/inbound/http/debug/test_error.py`, mounted under `/debug` in `src/app/inbound/http/root_router.py`), which always raises `ValueError("Test error for alerting - this triggers a 500 and email alert")`. That file is marked "remove after testing"; these checks need it to still exist.
+They trigger errors through the existing debug route `GET http://localhost:8000/debug/test-error/` (`src/app/inbound/http/debug/test_error.py`, mounted under `/debug` in `src/app/inbound/http/root_router.py`), which always raises `ValueError("Test error for alerting - this triggers a 500 and email alert")`. That file is marked "remove after testing"; these checks need it to still exist. **Since plan 17 it doesn't** (`docs/plans/17-security.md`, Step 3a; SEC.D3.AT.J1.A1): the route was mounted in production too, so it was deleted. When this plan is built, these checks are rewritten to call the development-only `GET /http_error/` (`src/app/base/inbound/http/health/router.py`, mounted with `APP_DEBUG_MODE=true`), which raises `InternalServerError("Internal Server Error")`, and the plan's test uses its own crashing route, as `tests/base/integration/with_infra/main/test_server_errors.py` does.
 
 ### Setup
 

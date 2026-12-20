@@ -3,7 +3,7 @@ from typing import Annotated, Any, Final
 
 from dishka import FromDishka
 from dishka.integrations.fastapi import inject
-from fastapi import APIRouter, Body, status
+from fastapi import APIRouter, Body, Request, status
 
 from app.base.core.commands.exceptions import (
     EmailAlreadyExistsError,
@@ -12,12 +12,15 @@ from app.base.core.commands.exceptions import (
 )
 from app.base.core.common.authorization.exceptions import AuthorizationError
 from app.base.core.common.exceptions import BusinessTypeError
+from app.base.core.common.services.rate_limiter import RateLimitExceededError
 from app.base.core.queries.models.user import UserQm
+from app.base.inbound.http.client_ip_bucket import Ipv6PrefixLength, request_client_ip_bucket
 from app.base.inbound.http.errors.callbacks import log_info
 from app.base.inbound.http.errors.router import make_error_aware_router
-from app.base.inbound.http.errors.rules import HTTP_503_SERVICE_UNAVAILABLE_RULE
+from app.base.inbound.http.errors.rules import HTTP_429_TOO_MANY_REQUESTS_RULE, HTTP_503_SERVICE_UNAVAILABLE_RULE
 from app.base.outbound.adapters.exceptions import PasswordHasherBusyError
 from app.base.outbound.auth_ctx.exceptions import AlreadyAuthenticatedError
+from app.base.outbound.auth_ctx.handlers.rate_limited_sign_up import RateLimitedSignUp
 from app.base.outbound.auth_ctx.handlers.sign_up import SignUp, SignUpRequest
 from app.base.outbound.exceptions import StorageError
 
@@ -54,6 +57,8 @@ def make_sign_up_router() -> APIRouter:
             UsernameAlreadyExistsError: status.HTTP_409_CONFLICT,
             EmailAlreadyExistsError: status.HTTP_409_CONFLICT,
             PhoneNumberAlreadyExistsError: status.HTTP_409_CONFLICT,
+            # The sign-up limit (docs/plans/17-security.md, D1, Step 1f).
+            RateLimitExceededError: HTTP_429_TOO_MANY_REQUESTS_RULE,
         },
         status_code=status.HTTP_200_OK,
         description=getdoc(SignUp),
@@ -61,8 +66,13 @@ def make_sign_up_router() -> APIRouter:
     @inject
     async def sign_up(
         request: Annotated[SignUpRequest, Body(openapi_examples=SIGN_UP_EXAMPLES)],
-        handler: FromDishka[SignUp],
+        http_request: Request,
+        handler: FromDishka[RateLimitedSignUp],
+        ipv6_prefix_length: FromDishka[Ipv6PrefixLength],
     ) -> UserQm:
-        return await handler.execute(request)
+        # The caller's address as the trusted-proxy rule settled it (Step 0a), bucketed the same
+        # way as the login route's (see log_in.py), so a forged X-Forwarded-For changes nothing.
+        client_ip = request_client_ip_bucket(http_request, ipv6_prefix_length=ipv6_prefix_length)
+        return await handler.execute(request, client_ip=client_ip)
 
     return router
