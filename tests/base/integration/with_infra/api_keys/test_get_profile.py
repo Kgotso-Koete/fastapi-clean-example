@@ -17,6 +17,9 @@ from tests.base.integration.with_infra.factories import create_user_with_passwor
 API_KEYS_ENDPOINT = "/v1/api-keys/"
 PROFILE_ENDPOINT = "/v1/account/profile/"
 
+# Calling the API with a key (docs/plans/user-stories/account-user-stories.md).
+pytestmark = pytest.mark.story("USR.D3.IN.J1.A3")
+
 
 async def _issue_key(
     client: httpx2.AsyncClient,

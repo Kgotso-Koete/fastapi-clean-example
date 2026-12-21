@@ -3,6 +3,10 @@ import pytest
 from app.base.core.queries.query_support.exceptions import PaginationError
 from app.base.core.queries.query_support.offset_pagination import OffsetPaginationParams
 
+# Paging through the users list and my keys (docs/plans/user-stories/admin-user-stories.md,
+# account-user-stories.md).
+pytestmark = [pytest.mark.story("ADM.D1.AD.J1.A2"), pytest.mark.story("USR.D3.IN.J1.A4")]
+
 
 def test_accepts_valid_params() -> None:
     sut = OffsetPaginationParams(limit=10, offset=0)

@@ -24,14 +24,21 @@ from app.modules.organizations.core.commands.delete_organization import DeleteOr
 from app.modules.organizations.core.commands.invite_organization_member import InviteOrganizationMember
 from app.modules.organizations.core.commands.ports.organization_repository import OrganizationRepository
 from app.modules.organizations.core.commands.remove_organization_member import RemoveOrganizationMember
+from app.modules.organizations.core.commands.request_membership_export_email import RequestMembershipExportEmail
 from app.modules.organizations.core.commands.update_organization import UpdateOrganization
 from app.modules.organizations.core.common.authorization.current_organization_service import CurrentOrganizationService
 from app.modules.organizations.core.common.authorization.organization_ports import MembershipChecker
+from app.modules.organizations.core.common.events.handlers.email_membership_export import EmailMembershipExport
+from app.modules.organizations.core.common.ports.membership_export_reader import MembershipExportReader
+from app.modules.organizations.core.queries.export_my_memberships import ExportMyMemberships
 from app.modules.organizations.core.queries.list_my_invitations import ListMyInvitations
 from app.modules.organizations.core.queries.list_my_organizations import ListMyOrganizations
 from app.modules.organizations.core.queries.list_organization_members import ListOrganizationMembers
 from app.modules.organizations.core.queries.ports.organization_reader import OrganizationReader
 from app.modules.organizations.main.config.settings import OrganizationSettings
+from app.modules.organizations.outbound.adapters.sqla_account_deletion_participant import (
+    SqlaAccountDeletionParticipant,
+)
 from app.modules.organizations.outbound.adapters.sqla_membership_checker import SqlaMembershipChecker
 from app.modules.organizations.outbound.adapters.sqla_organization_reader import SqlaOrganizationReader
 from app.modules.organizations.outbound.adapters.sqla_organization_repository import SqlaOrganizationRepository
@@ -89,6 +96,18 @@ class OrganizationsWebProvider(Provider):
     list_my_organizations = provide(ListMyOrganizations)
     list_my_invitations = provide(ListMyInvitations)
     list_organization_members = provide(ListOrganizationMembers)
+    # The user's data export (docs/plans/17-security.md, Step 5b-2): web only, never the public
+    # API, so a leaked API key can't pull everything kept about its user.
+    export_my_memberships = provide(ExportMyMemberships)
+    # The export's read (Decision 76): the same adapter as OrganizationReader, behind its own port.
+    membership_export_reader = provide(SqlaOrganizationReader, provides=MembershipExportReader)
+    # The emailed export (Step 5b-5): the POST's command, and its handler, which runs here, inline,
+    # when CELERY_ENABLED=false (the worker builds it otherwise: OrganizationsWorkerProvider).
+    request_membership_export_email = provide(RequestMembershipExportEmail)
+    email_membership_export = provide(EmailMembershipExport)
+    # Its part in deleting an account (Step 5d; Decision 79), listed in main/module.py's
+    # ACCOUNT_DELETION_PARTICIPANTS, which base's AccountDeletionProvider builds from here.
+    account_deletion_participant = provide(SqlaAccountDeletionParticipant)
 
 
 class OrganizationsPublicApiProvider(Provider):
@@ -105,3 +124,17 @@ class OrganizationsPublicApiProvider(Provider):
     current_organization_service = provide(CurrentOrganizationService)
     list_my_organizations = provide(ListMyOrganizations)
     list_organization_members = provide(ListOrganizationMembers)
+
+
+class OrganizationsWorkerProvider(Provider):
+    """
+    The Celery worker's (docs/plans/17-security.md, Step 5b-5): the emailed
+    export's handler and the read it needs, so the worker can build the CSV
+    when CELERY_ENABLED=true. The database session and the EmailSender come
+    from the worker's base and shared providers.
+    """
+
+    scope = Scope.REQUEST
+
+    membership_export_reader = provide(SqlaOrganizationReader, provides=MembershipExportReader)
+    email_membership_export = provide(EmailMembershipExport)

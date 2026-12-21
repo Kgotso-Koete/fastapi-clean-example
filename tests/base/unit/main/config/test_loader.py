@@ -1,23 +1,41 @@
+from datetime import timedelta
+
 import pytest
+from pydantic import ValidationError
 
 from app.base.main.config.loader import (
+    AppEnvConfig,
     CeleryEnvConfig,
+    CsrfEnvConfig,
+    MetricsEnvConfig,
     OrganizationEnvConfig,
+    PasswordResetEnvConfig,
+    PostgresEnvConfig,
+    RateLimitEnvConfig,
+    RedisEnvConfig,
+    SecurityHeadersEnvConfig,
+    SessionEnvConfig,
     SqlaEnvConfig,
     load_alert_settings,
     load_api_key_settings,
     load_app_settings,
     load_celery_settings,
     load_cookie_settings,
+    load_csrf_settings,
     load_jwt_settings,
+    load_metrics_settings,
     load_organization_settings,
     load_password_hasher_settings,
+    load_password_reset_settings,
     load_postgres_settings,
+    load_rate_limit_settings,
     load_redis_settings,
+    load_security_headers_settings,
     load_session_settings,
     load_sqla_settings,
 )
 from app.base.main.config.logging_ import LoggingLevel
+from app.base.main.config.settings import PasswordResetSettings, SessionSettings
 
 
 @pytest.mark.parametrize(
@@ -46,6 +64,60 @@ def test_load_app_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch, loggi
     assert sut.LOGGING_LEVEL == logging_level
 
 
+# APP_TRUSTED_PROXIES (docs/plans/17-security.md, Step 0a): the guest list of
+# reverse proxies (our own nginx, a cloud load balancer) whose X-Forwarded-For
+# header the app may believe.
+#
+# Why it exists: behind a proxy, every connection the app sees comes from the
+# proxy, so every user would look like one IP address and per-IP rate limits
+# (plan 17, D1) would lump all users into one bucket. Proxies fix that by
+# writing the real client's address into the X-Forwarded-For header, like a
+# forwarded email naming the original sender in its body.
+#
+# Why it's a guest list: that header is just text, and anyone can send it. A
+# client talking to the app directly could write "X-Forwarded-For: 1.2.3.4"
+# and pretend to be a new address on every request, dodging the rate limits
+# (threat SEC.D1.T5). So the header is only believed when the connection comes
+# straight from an address on this list: the last stop before the app (for
+# example nginx in the same Docker network), never "every proxy on the
+# internet". A chain such as Cloudflare -> nginx -> app lists only nginx here;
+# nginx itself is the one told to trust Cloudflare.
+#
+# The format is uvicorn's own (the same as its --forwarded-allow-ips flag),
+# because uvicorn's ProxyHeadersMiddleware takes it as is: comma-separated
+# addresses or address ranges. "172.18.0.0/16" is a range in CIDR notation:
+# the first two numbers are fixed, so 172.18.0.0 to 172.18.255.255, which is
+# how Docker writes a network's addresses.
+def test_load_app_settings_reads_trusted_proxies_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
+    # One single proxy address and one Docker-style network range, so the test
+    # shows both forms the setting accepts arriving unchanged.
+    monkeypatch.setenv("APP_TRUSTED_PROXIES", "10.0.0.1,172.18.0.0/16")
+
+    sut = load_app_settings()
+
+    # Kept as the exact text from .env: uvicorn parses it, so the app passes
+    # it on rather than inventing a second format of its own.
+    assert sut.TRUSTED_PROXIES == "10.0.0.1,172.18.0.0/16"
+
+
+def test_load_app_settings_trusted_proxies_defaults_to_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Empty means "there is no proxy in front of me, so believe nobody's
+    # X-Forwarded-For header and use the connection's own address". That is
+    # the safe default: it's true on a laptop and on any server where clients
+    # reach the app directly, and an operator who adds a proxy must name it on
+    # purpose. (An empty value makes uvicorn 0.54.0's ProxyHeadersMiddleware
+    # trust no address at all.)
+    #
+    # Same isolation as the connect-timeout default test below: delenv clears
+    # the process environment, and _env_file=None stops a developer's own .env
+    # from supplying a value, so this proves the field's own default.
+    monkeypatch.delenv("APP_TRUSTED_PROXIES", raising=False)
+
+    sut = AppEnvConfig(_env_file=None)
+
+    assert sut.TRUSTED_PROXIES == ""
+
+
 def test_load_postgres_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DB", "test-db")
     monkeypatch.setenv("POSTGRES_HOST", "test-host")
@@ -60,6 +132,30 @@ def test_load_postgres_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) 
     assert sut.PORT == 123456789
     assert sut.USER == "test-user"
     assert sut.PASSWORD == "test-password"
+
+
+# A settings error stops the app at start-up, and its text goes straight into the log
+# (docs/plans/17-security.md, Decision 89; AGENTS.md 5.6, "No secrets in logs").
+@pytest.mark.story("SEC.D5.SY.J1.A2")
+def test_a_settings_error_names_the_setting_but_never_shows_a_secret(monkeypatch: pytest.MonkeyPatch) -> None:
+    # An operator forgets POSTGRES_DB. By default pydantic's error also prints the settings it did
+    # find next to the missing one, the real password included. _env_file=None keeps a developer's
+    # own .env from supplying the missing name.
+    monkeypatch.delenv("POSTGRES_DB", raising=False)
+    monkeypatch.setenv("POSTGRES_HOST", "h")
+    monkeypatch.setenv("POSTGRES_PORT", "5432")
+    monkeypatch.setenv("POSTGRES_USER", "u")
+    # Short, because pydantic cuts the middle out of a long value: a long password could slip
+    # past the check below half-printed.
+    monkeypatch.setenv("POSTGRES_PASSWORD", "db-pw-123")
+
+    with pytest.raises(ValidationError) as error:
+        PostgresEnvConfig(_env_file=None)
+
+    message = str(error.value)
+    # Still useful: it says which setting is missing, and why that's an error.
+    assert "DB\n  Field required" in message
+    assert "db-pw-123" not in message
 
 
 def test_load_sqla_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -119,11 +215,101 @@ def test_load_jwt_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> No
 def test_load_session_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SESSION_TTL_MIN", "123465789")
     monkeypatch.setenv("SESSION_REFRESH_THRESHOLD_RATIO", "0.123456789")
+    # The absolute session lifetime (docs/plans/17-security.md, Step 2b; SEC.D2.AT.J1.A6).
+    monkeypatch.setenv("SESSION_ABSOLUTE_TTL_MIN", "240")
 
     sut = load_session_settings()
 
     assert sut.TTL_MIN == 123465789
     assert sut.REFRESH_THRESHOLD_RATIO == 0.123456789
+    assert sut.ABSOLUTE_TTL_MIN == 240
+    assert sut.absolute_ttl == timedelta(minutes=240)
+
+
+@pytest.mark.story("SEC.D2.AT.J1.A2")
+def test_load_csrf_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The CSRF check's switch (docs/plans/17-security.md, Step 2c; Decision 55).
+    monkeypatch.setenv("CSRF_ENABLED", "false")
+
+    sut = load_csrf_settings()
+
+    assert sut.ENABLED is False
+
+
+@pytest.mark.story("SEC.D2.AT.J1.A2")
+def test_the_csrf_check_is_on_by_default() -> None:
+    # Every protection is on unless someone switches it off (Decision 55).
+    assert CsrfEnvConfig(_env_file=None).ENABLED is True
+
+
+@pytest.mark.story("SEC.D2.AT.J1.A6")
+def test_the_absolute_session_lifetime_defaults_to_8_hours() -> None:
+    # OWASP's Session Management cheat sheet: an absolute timeout of a working day, 4 to 8 hours.
+    assert SessionSettings().ABSOLUTE_TTL_MIN == 480
+
+
+@pytest.mark.story("SEC.D2.AT.J1.A6")
+def test_the_absolute_session_lifetime_refuses_zero() -> None:
+    # Zero would end every session at once: nobody could stay logged in.
+    with pytest.raises(ValidationError):
+        SessionSettings(ABSOLUTE_TTL_MIN=0)
+
+
+@pytest.mark.story("SEC.D2.AT.J1.A6")
+def test_load_session_settings_reads_the_absolute_lifetime_switch(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The absolute session lifetime's switch (docs/plans/17-security.md, Decision 55). Off, a
+    # session has no deadline, only the idle limit, as before Step 2b.
+    monkeypatch.setenv("SESSION_ABSOLUTE_TTL_ENABLED", "false")
+
+    sut = load_session_settings()
+
+    assert sut.ABSOLUTE_TTL_ENABLED is False
+    assert sut.absolute_ttl is None
+
+
+@pytest.mark.story("SEC.D2.AT.J1.A6")
+def test_the_absolute_session_lifetime_is_on_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Every protection is on unless someone switches it off (Decision 55). delenv and
+    # _env_file=None keep a developer's own environment and .env out of it.
+    monkeypatch.delenv("SESSION_ABSOLUTE_TTL_ENABLED", raising=False)
+
+    assert SessionEnvConfig(_env_file=None).ABSOLUTE_TTL_ENABLED is True
+
+
+@pytest.mark.story("SEC.D2.AT.J1.A3")
+def test_load_security_headers_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The security headers' switch (docs/plans/17-security.md, Step 2d; Decision 55).
+    monkeypatch.setenv("SECURITY_HEADERS_ENABLED", "false")
+
+    sut = load_security_headers_settings()
+
+    assert sut.ENABLED is False
+
+
+@pytest.mark.story("SEC.D2.AT.J1.A3")
+def test_the_security_headers_are_on_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SECURITY_HEADERS_ENABLED", raising=False)
+
+    assert SecurityHeadersEnvConfig(_env_file=None).ENABLED is True
+
+
+@pytest.mark.story("SEC.D3.AT.J1.A5")
+def test_load_metrics_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The token /metrics asks for (docs/plans/17-security.md, Step 3f; Decision 65).
+    monkeypatch.setenv("METRICS_TOKEN", "a-metrics-token-read-from-the-environment")
+
+    sut = load_metrics_settings()
+
+    assert sut.TOKEN == "a-metrics-token-read-from-the-environment"
+
+
+@pytest.mark.story("SEC.D3.AT.J1.A5")
+def test_metrics_has_no_token_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    # No token: /metrics stays open, so the local Prometheus reads it as before. Production refuses
+    # to start without one (production_safety.py).
+    monkeypatch.delenv("METRICS_TOKEN", raising=False)
+
+    assert MetricsEnvConfig(_env_file=None).TOKEN == ""
 
 
 def test_load_cookie_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -163,6 +349,7 @@ def test_load_redis_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv("REDIS_PORT", "16379")
     monkeypatch.setenv("REDIS_DB", "2")
     monkeypatch.setenv("REDIS_RESULT_DB", "3")
+    monkeypatch.setenv("REDIS_RATE_LIMIT_DB", "4")
     monkeypatch.setenv("REDIS_PASSWORD", "test-password")
 
     sut = load_redis_settings()
@@ -171,6 +358,7 @@ def test_load_redis_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> 
     assert sut.PORT == 16379
     assert sut.DB == 2
     assert sut.RESULT_DB == 3
+    assert sut.RATE_LIMIT_DB == 4
     assert sut.PASSWORD == "test-password"
     # .url/.result_url build the actual connection strings Celery needs --
     # the broker (DB) and result backend (RESULT_DB) are different Redis
@@ -192,6 +380,38 @@ def test_load_redis_settings_url_omits_auth_segment_without_a_password(monkeypat
     # (the common case for local dev, where Redis has no auth at all).
     assert sut.url == "redis://redis:6379/0"
     assert sut.result_url == "redis://redis:6379/1"
+
+
+# The Redis store's box (docs/plans/17-security.md, Step 1k; Decision 46): the abuse-limit counts
+# live in their own logical database on the Redis server Celery uses, so clearing one never wipes
+# the other.
+@pytest.mark.story("SEC.D1.AT.J1.A1")
+@pytest.mark.story("SEC.D1.AT.J1.A2")
+@pytest.mark.story("SEC.D1.AT.J1.A3")
+@pytest.mark.story("SEC.D1.AT.J2.A1")
+@pytest.mark.story("SEC.D1.AT.J2.A4")
+def test_redis_rate_limit_db_defaults_to_the_box_after_celerys(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Celery's queue is box 0 and its results box 1, so the counts take box 2. Same isolation as
+    # the other default tests here.
+    monkeypatch.delenv("REDIS_RATE_LIMIT_DB", raising=False)
+
+    sut = RedisEnvConfig(_env_file=None)
+
+    assert sut.RATE_LIMIT_DB == 2
+
+
+@pytest.mark.story("SEC.D1.AT.J1.A1")
+@pytest.mark.story("SEC.D1.AT.J1.A2")
+@pytest.mark.story("SEC.D1.AT.J1.A3")
+@pytest.mark.story("SEC.D1.AT.J2.A1")
+@pytest.mark.story("SEC.D1.AT.J2.A4")
+def test_redis_rate_limit_db_refuses_a_negative_box(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Redis numbers its boxes from 0: refused at start-up, naming the setting, rather than on the
+    # first login.
+    monkeypatch.setenv("REDIS_RATE_LIMIT_DB", "-1")
+
+    with pytest.raises(ValidationError, match="RATE_LIMIT_DB"):
+        load_redis_settings()
 
 
 def test_load_celery_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -216,6 +436,196 @@ def test_load_api_key_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -
     sut = load_api_key_settings()
 
     assert sut.MAX_PER_USER == 7
+
+
+# The abuse limits (docs/plans/17-security.md, Step 1d; Decision 33): one block of RATE_LIMIT_
+# settings in .env, so an operator can, for example, raise the per-IP login limit for a large
+# office behind one address without touching code.
+@pytest.mark.story("SEC.D1.AT.J1.A1")
+@pytest.mark.story("SEC.D1.AT.J1.A2")
+@pytest.mark.story("SEC.D1.AT.J1.A3")
+@pytest.mark.story("SEC.D1.AT.J2.A1")
+@pytest.mark.story("SEC.D1.AT.J2.A2")
+@pytest.mark.story("SEC.D1.AT.J2.A3")
+@pytest.mark.story("SEC.D1.AT.J2.A4")
+def test_load_rate_limit_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Unusual numbers, so a default can't pass by accident.
+    monkeypatch.setenv("RATE_LIMIT_LOGIN_PER_USERNAME", "7")
+    monkeypatch.setenv("RATE_LIMIT_LOGIN_PER_IP", "21")
+    monkeypatch.setenv("RATE_LIMIT_LOGIN_WINDOW_S", "600")
+    monkeypatch.setenv("RATE_LIMIT_IPV6_PREFIX_LENGTH", "56")
+    monkeypatch.setenv("RATE_LIMIT_SIGNUP_PER_IP", "4")
+    monkeypatch.setenv("RATE_LIMIT_SIGNUP_WINDOW_S", "7200")
+    monkeypatch.setenv("RATE_LIMIT_REQUESTS_PER_IP_PER_MINUTE", "123")
+    monkeypatch.setenv("RATE_LIMIT_REQUESTS_PER_IP_PER_HOUR", "4321")
+    monkeypatch.setenv("RATE_LIMIT_REQUESTS_PER_KEY_PER_MINUTE", "234")
+    monkeypatch.setenv("RATE_LIMIT_REQUESTS_PER_KEY_PER_HOUR", "5432")
+    monkeypatch.setenv("RATE_LIMIT_MAX_BODY_BYTES", "65536")
+    monkeypatch.setenv("RATE_LIMIT_MAX_REQUESTS_IN_FLIGHT", "37")
+    monkeypatch.setenv("RATE_LIMIT_STORE", "redis")
+    monkeypatch.setenv("RATE_LIMIT_REDIS_TIMEOUT_SECONDS", "2.5")
+
+    sut = load_rate_limit_settings()
+
+    assert sut.LOGIN_PER_USERNAME == 7
+    assert sut.LOGIN_PER_IP == 21
+    assert sut.LOGIN_WINDOW_S == 600
+    assert sut.IPV6_PREFIX_LENGTH == 56
+    assert sut.SIGNUP_PER_IP == 4
+    assert sut.SIGNUP_WINDOW_S == 7200
+    assert sut.REQUESTS_PER_IP_PER_MINUTE == 123
+    assert sut.REQUESTS_PER_IP_PER_HOUR == 4321
+    assert sut.REQUESTS_PER_KEY_PER_MINUTE == 234
+    assert sut.REQUESTS_PER_KEY_PER_HOUR == 5432
+    assert sut.MAX_BODY_BYTES == 65536
+    assert sut.MAX_REQUESTS_IN_FLIGHT == 37
+    assert sut.STORE == "redis"
+    assert sut.REDIS_TIMEOUT_SECONDS == 2.5
+
+
+@pytest.mark.story("SEC.D1.AT.J1.A1")
+@pytest.mark.story("SEC.D1.AT.J1.A2")
+@pytest.mark.story("SEC.D1.AT.J1.A3")
+@pytest.mark.story("SEC.D1.AT.J2.A1")
+@pytest.mark.story("SEC.D1.AT.J2.A2")
+@pytest.mark.story("SEC.D1.AT.J2.A3")
+@pytest.mark.story("SEC.D1.AT.J2.A4")
+def test_rate_limit_settings_default_to_the_plans_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The plan's defaults (D1 "Defaults"): 10 failed logins per username and 30 per IP address
+    # (three times as many, for an office behind one address) in 15 minutes, IPv6 counted by /64
+    # blocks, and 10 sign-ups per IP address an hour (OWASP's example is 3; 10 allows an office
+    # behind one address), and 300 requests a minute and 5000 an hour per IP address and per API
+    # key (Step 1g), request bodies up to 1 MiB (Step 1h), 100 requests in flight per process
+    # (Step 1i), and the counts kept in Postgres, with a 1-second Redis timeout for when the Redis
+    # store is chosen (Step 1k; Decisions 50 and 51). Same isolation as the other default tests
+    # here: delenv clears the process environment, and _env_file=None stops a developer's own .env
+    # from supplying a value.
+    for name in (
+        "LOGIN_PER_USERNAME",
+        "LOGIN_PER_IP",
+        "LOGIN_WINDOW_S",
+        "IPV6_PREFIX_LENGTH",
+        "SIGNUP_PER_IP",
+        "SIGNUP_WINDOW_S",
+        "REQUESTS_PER_IP_PER_MINUTE",
+        "REQUESTS_PER_IP_PER_HOUR",
+        "REQUESTS_PER_KEY_PER_MINUTE",
+        "REQUESTS_PER_KEY_PER_HOUR",
+        "MAX_BODY_BYTES",
+        "MAX_REQUESTS_IN_FLIGHT",
+        "STORE",
+        "REDIS_TIMEOUT_SECONDS",
+    ):
+        monkeypatch.delenv(f"RATE_LIMIT_{name}", raising=False)
+
+    sut = RateLimitEnvConfig(_env_file=None)
+
+    assert sut.LOGIN_PER_USERNAME == 10
+    assert sut.LOGIN_PER_IP == 30
+    assert sut.LOGIN_WINDOW_S == 900
+    assert sut.IPV6_PREFIX_LENGTH == 64
+    assert sut.SIGNUP_PER_IP == 10
+    assert sut.SIGNUP_WINDOW_S == 3600
+    assert sut.REQUESTS_PER_IP_PER_MINUTE == 300
+    assert sut.REQUESTS_PER_IP_PER_HOUR == 5000
+    assert sut.REQUESTS_PER_KEY_PER_MINUTE == 300
+    assert sut.REQUESTS_PER_KEY_PER_HOUR == 5000
+    assert sut.MAX_BODY_BYTES == 1_048_576  # 1 MiB
+    assert sut.MAX_REQUESTS_IN_FLIGHT == 100
+    assert sut.STORE == "postgres"
+    assert sut.REDIS_TIMEOUT_SECONDS == 1
+    # The windows as durations, which is what a RateLimitRule takes, like SessionSettings.ttl.
+    assert sut.login_window == timedelta(minutes=15)
+    assert sut.signup_window == timedelta(hours=1)
+
+
+# The abuse limits' switches (docs/plans/17-security.md, Decision 55), each next to its limit's
+# numbers under RATE_LIMIT_, ending in _ENABLED like CSRF_ENABLED.
+_RATE_LIMIT_SWITCHES = ("LOGIN", "SIGNUP", "REQUESTS", "BODY_SIZE", "OVERLOAD_GUARD")
+
+
+@pytest.mark.story("SEC.D1.AT.J1.A1")
+@pytest.mark.story("SEC.D1.AT.J1.A2")
+@pytest.mark.story("SEC.D1.AT.J1.A3")
+@pytest.mark.story("SEC.D1.AT.J2.A1")
+@pytest.mark.story("SEC.D1.AT.J2.A2")
+@pytest.mark.story("SEC.D1.AT.J2.A3")
+@pytest.mark.story("SEC.D1.AT.J2.A4")
+def test_load_rate_limit_settings_reads_the_switches(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in _RATE_LIMIT_SWITCHES:
+        monkeypatch.setenv(f"RATE_LIMIT_{name}_ENABLED", "false")
+
+    sut = load_rate_limit_settings()
+
+    assert sut.LOGIN_ENABLED is False
+    assert sut.SIGNUP_ENABLED is False
+    assert sut.REQUESTS_ENABLED is False
+    assert sut.BODY_SIZE_ENABLED is False
+    assert sut.OVERLOAD_GUARD_ENABLED is False
+
+
+@pytest.mark.story("SEC.D1.AT.J1.A1")
+@pytest.mark.story("SEC.D1.AT.J1.A2")
+@pytest.mark.story("SEC.D1.AT.J1.A3")
+@pytest.mark.story("SEC.D1.AT.J2.A1")
+@pytest.mark.story("SEC.D1.AT.J2.A2")
+@pytest.mark.story("SEC.D1.AT.J2.A3")
+@pytest.mark.story("SEC.D1.AT.J2.A4")
+def test_every_abuse_limit_is_on_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Every protection is on unless someone switches it off (Decision 55).
+    for name in _RATE_LIMIT_SWITCHES:
+        monkeypatch.delenv(f"RATE_LIMIT_{name}_ENABLED", raising=False)
+
+    sut = RateLimitEnvConfig(_env_file=None)
+
+    assert sut.LOGIN_ENABLED is True
+    assert sut.SIGNUP_ENABLED is True
+    assert sut.REQUESTS_ENABLED is True
+    assert sut.BODY_SIZE_ENABLED is True
+    assert sut.OVERLOAD_GUARD_ENABLED is True
+
+
+@pytest.mark.story("SEC.D1.AT.J1.A1")
+@pytest.mark.story("SEC.D1.AT.J1.A2")
+@pytest.mark.story("SEC.D1.AT.J1.A3")
+@pytest.mark.story("SEC.D1.AT.J2.A1")
+@pytest.mark.story("SEC.D1.AT.J2.A2")
+@pytest.mark.story("SEC.D1.AT.J2.A3")
+@pytest.mark.story("SEC.D1.AT.J2.A4")
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        # A limit of 0 would refuse every login, sign-up or request, and a window of 0 can't hold a count.
+        ("LOGIN_PER_USERNAME", "0"),
+        ("LOGIN_PER_IP", "0"),
+        ("LOGIN_WINDOW_S", "0"),
+        ("SIGNUP_PER_IP", "0"),
+        ("SIGNUP_WINDOW_S", "0"),
+        ("REQUESTS_PER_IP_PER_MINUTE", "0"),
+        ("REQUESTS_PER_IP_PER_HOUR", "0"),
+        ("REQUESTS_PER_KEY_PER_MINUTE", "0"),
+        ("REQUESTS_PER_KEY_PER_HOUR", "0"),
+        # A body limit of 0 would refuse every request that sends a body.
+        ("MAX_BODY_BYTES", "0"),
+        # A limit of 0 requests in flight would answer every request with 503.
+        ("MAX_REQUESTS_IN_FLIGHT", "0"),
+        # An IPv6 address has 128 bits, so a prefix must be between 1 and 128.
+        ("IPV6_PREFIX_LENGTH", "0"),
+        ("IPV6_PREFIX_LENGTH", "129"),
+        # Only the two stores there are; a typo like "reddis" mustn't quietly fall back to one.
+        ("STORE", "memcached"),
+        # A timeout of 0 would refuse every Redis command before it could be answered.
+        ("REDIS_TIMEOUT_SECONDS", "0"),
+    ],
+)
+def test_rate_limit_settings_refuse_values_that_make_no_sense(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    # Refused at start-up, naming the setting, rather than discovered when the first login fails.
+    monkeypatch.setenv(f"RATE_LIMIT_{name}", value)
+
+    with pytest.raises(ValidationError, match=name):
+        load_rate_limit_settings()
 
 
 def test_load_organization_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -255,3 +665,40 @@ def test_load_celery_settings_enabled_defaults_to_true(monkeypatch: pytest.Monke
     sut = CeleryEnvConfig(_env_file=None)
 
     assert sut.ENABLED is True
+
+
+# The password reset (docs/plans/17-security.md, Step 4b): how long a reset link works, and the
+# address of the page the link opens.
+@pytest.mark.story("SEC.D4.US.J1.A1")
+def test_load_password_reset_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Unusual values, so a default can't pass by accident.
+    monkeypatch.setenv("PASSWORD_RESET_TOKEN_LIFETIME_MIN", "45")
+    monkeypatch.setenv("PASSWORD_RESET_LINK_URL", "https://app.example.com/account/reset")
+
+    sut = load_password_reset_settings()
+
+    assert sut.TOKEN_LIFETIME_MIN == 45
+    assert sut.LINK_URL == "https://app.example.com/account/reset"
+    assert sut.token_lifetime == timedelta(minutes=45)
+
+
+@pytest.mark.story("SEC.D4.US.J1.A1")
+def test_a_reset_link_works_for_30_minutes_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    # OWASP's Forgot Password cheat sheet asks for a short lifetime; 30 minutes is the story's default.
+    monkeypatch.delenv("PASSWORD_RESET_TOKEN_LIFETIME_MIN", raising=False)
+
+    assert PasswordResetEnvConfig(_env_file=None).TOKEN_LIFETIME_MIN == 30
+
+
+@pytest.mark.story("SEC.D4.US.J1.A1")
+@pytest.mark.parametrize("minutes", [0, 1441])
+def test_a_reset_links_lifetime_refuses_zero_and_more_than_a_day(minutes: int) -> None:
+    # Zero would make every link expire as it's sent; more than 24 hours is past the NIST limit for
+    # emailed codes (SP 800-63B), which the story caps it at.
+    with pytest.raises(ValidationError):
+        PasswordResetSettings(TOKEN_LIFETIME_MIN=minutes)
+
+
+@pytest.mark.story("SEC.D4.US.J1.A1")
+def test_a_reset_links_lifetime_accepts_exactly_a_day() -> None:
+    assert PasswordResetSettings(TOKEN_LIFETIME_MIN=1440).token_lifetime == timedelta(hours=24)

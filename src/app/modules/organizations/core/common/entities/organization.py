@@ -41,7 +41,10 @@ class Organization(Entity[OrganizationId]):
         # A plain foreign reference to Identity's User, the same kind of
         # reference ApiKey.user_id is -- Organizations depends on Identity,
         # never the other way round.
-        self.created_by_user_id = created_by_user_id
+        # Every new organization has a creator, so the constructor asks for one; once that account
+        # is deleted, the reference is cleared (None) and the organization stays
+        # (docs/plans/17-security.md, Step 5a; SEC.D5.US.J1.A3).
+        self.created_by_user_id: UserId | None = created_by_user_id
         self._created_at = created_at
 
     @property

@@ -1,6 +1,7 @@
 from uuid import uuid4
 
 import httpx2
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.core.common.entities.types_ import UserRole
@@ -20,6 +21,8 @@ from tests.base.integration.with_infra.users.constants import USERS_ENDPOINT
 # Step 6): a platform admin edits another user's profile through
 # UpdateUserProfile, authorized like SetUserPassword. Every refusal re-reads
 # the target and checks nothing changed, not just the status code.
+# An admin editing someone's profile (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D1.AD.J2.A4")
 
 
 def _profile_endpoint(user_id: object) -> str:
@@ -114,6 +117,8 @@ async def test_returns_403_and_changes_nothing_when_a_plain_user_uses_it_even_on
     await _assert_unchanged(it_session, user, before)
 
 
+# Also proves each role manages only the roles below it.
+@pytest.mark.story("ADM.D2.AD.J3.A3")
 async def test_returns_403_and_changes_nothing_when_an_admin_targets_their_own_level_or_above(
     it_client: httpx2.AsyncClient,
     it_session: AsyncSession,

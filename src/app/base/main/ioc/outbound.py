@@ -8,6 +8,7 @@ from dishka import Provider, Scope, from_context, provide
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from starlette.requests import Request
 
+from app.base.main.config.session_cookie import session_cookie_name
 from app.base.main.config.settings import (
     CelerySettings,
     CookieSettings,
@@ -141,6 +142,8 @@ class AuthProvider(Provider):
         return AuthSessionUtcTimer(
             ttl=settings.ttl,
             refresh_threshold_ratio=settings.REFRESH_THRESHOLD_RATIO,
+            # docs/plans/17-security.md, Step 2b; SEC.D2.AT.J1.A6.
+            absolute_ttl=settings.absolute_ttl,
         )
 
     auth_session_tx_storage = provide(AuthSessionSqlaTxStorage)
@@ -158,7 +161,9 @@ class AuthProvider(Provider):
 
     @provide(scope=Scope.APP)
     def provide_cookie_name(self, settings: CookieSettings) -> CookieName:
-        return CookieName(settings.NAME)
+        # `__Host-` in front when the cookie is Secure (docs/plans/17-security.md, Decision 52),
+        # the same name the cookie middleware sets, so the session code reads what was set.
+        return CookieName(session_cookie_name(settings))
 
     cookie_manager = provide(CookieManager)
 

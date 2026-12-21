@@ -22,7 +22,8 @@ from tests.base.integration.with_infra.factories import create_user
 
 # The user story these tests prove (docs/plans/user-stories/9-organizations-user-stories.md),
 # counted per story by tests/conftest.py.
-pytestmark = pytest.mark.story("ORG.D1.US.J2.A1")
+# Also SEC.D6.AT.J1.A1, the attacker's side of the same promise (docs/plans/17-security.md, Step 6f).
+pytestmark = [pytest.mark.story("ORG.D1.US.J2.A1"), pytest.mark.story("SEC.D6.AT.J1.A1")]
 
 # SqlaMembershipChecker answers exactly one question for CanAccessOrganization:
 # "what ACCEPTED role, if any, does this user hold in THIS organization?"

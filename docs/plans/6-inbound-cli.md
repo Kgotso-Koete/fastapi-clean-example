@@ -135,7 +135,29 @@ Test file before production file per step, per this project's TDD convention (RE
 
 ## Human checks
 
-Simple checks a human runs by hand against the seeded data (`agents.md` 1.3), using the real `make cli-up`/`make cli` targets, plus a few `curl` commands that show the result over HTTP.
+**Since plan 17 (Step 2c), every POST, PUT, PATCH and DELETE outside `/public` needs a CSRF token, logging in included.** These checks were written before that and send none, so to run them as written, switch the CSRF check off for the session (`docs/plans/17-security.md`, Decision 55). Add this line at the end of `.secrets`:
+
+```
+CSRF_ENABLED=false
+```
+
+Then stop the stack, and start it again with the new setting:
+
+```shell
+make down
+```
+
+- `make down` stops and removes the stack's containers. The next `make upd` starts a fresh database, filled again by the seed script when `SEED_DB_WITH_TEST_DATA=true` (Postgres keeps its data in an anonymous volume, which a new `up` doesn't reuse).
+
+```shell
+make upd
+```
+
+- `make upd` writes a fresh `.env` from `env.example` and `.secrets`, then starts the stack in the background.
+
+When you're done, remove the line from `.secrets` and run `make down` and `make upd` again. These checks test this plan's features, not the CSRF check; plan 17's D2 checks cover that, and show how a client follows the token contract.
+
+Simple checks a human runs by hand against the seeded data (`AGENTS.md` 1.3), using the real `make cli-up`/`make cli` targets, plus a few `curl` commands that show the result over HTTP.
 
 ### Setup
 

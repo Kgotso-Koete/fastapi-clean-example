@@ -1,5 +1,5 @@
 """
-Counts the tests that prove each user story (agents.md, section 6.1).
+Counts the tests that prove each user story (AGENTS.md, section 6.1).
 
 A test names the user story it proves with the `story` marker, registered in
 pyproject.toml, for example `@pytest.mark.story("ORG.D2.US.J3.A2")` on a test or a
@@ -11,7 +11,7 @@ story: how many of its tests passed, out of how many ran, by kind of test, such 
 `ORG.D2.US.J3.A2: 6/6 (BU), 5/5 (BI)`. Those lines are where a stories file's "Tests
 passing" column comes from: counted from a real run, never typed by hand.
 
-This is test-support code (agents.md, section 2.1): it changes no test's behaviour,
+This is test-support code (AGENTS.md, section 2.1): it changes no test's behaviour,
 it only reports, so it has no tests of its own.
 """
 

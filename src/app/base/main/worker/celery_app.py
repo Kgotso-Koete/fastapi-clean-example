@@ -1,5 +1,14 @@
 from app.base.main.celery_factory import build_celery_app
 from app.base.main.config.loader import load_app_settings, load_celery_settings, load_redis_settings
+from app.base.main.config.production_safety import check_production_safety_from_environment
+
+# The production safety check (docs/plans/17-security.md, Step 0b; Decision 22), before anything
+# else in this module. The worker sends emails, so an unsafe setting matters here as much as in the
+# web app. `celery -A ...` starts by importing this module, so with ENVIRONMENT=production and an
+# unsafe setting the import fails right here, naming every problem: Celery never builds its app or
+# takes a task, the worker container exits, and the reason is the last thing in
+# `docker compose logs worker`. In development it does nothing.
+check_production_safety_from_environment()
 
 # Loaded and built at import time, since Celery's own CLI entrypoint
 # (`celery -A app.base.main.worker.celery_app:celery_app worker`) needs a real

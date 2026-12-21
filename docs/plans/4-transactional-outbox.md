@@ -292,6 +292,28 @@ uv run mypy
 
 ## Human checks
 
+**Since plan 17 (Step 2c), every POST, PUT, PATCH and DELETE outside `/public` needs a CSRF token, logging in included.** These checks were written before that and send none, so to run them as written, switch the CSRF check off for the session (`docs/plans/17-security.md`, Decision 55). Add this line at the end of `.secrets`:
+
+```
+CSRF_ENABLED=false
+```
+
+Then stop the stack, and start it again with the new setting:
+
+```shell
+make down
+```
+
+- `make down` stops and removes the stack's containers. The next `make upd` starts a fresh database, filled again by the seed script when `SEED_DB_WITH_TEST_DATA=true` (Postgres keeps its data in an anonymous volume, which a new `up` doesn't reuse).
+
+```shell
+make upd
+```
+
+- `make upd` writes a fresh `.env` from `env.example` and `.secrets`, then starts the stack in the background.
+
+When you're done, remove the line from `.secrets` and run `make down` and `make upd` again. These checks test this plan's features, not the CSRF check; plan 17's D2 checks cover that, and show how a client follows the token contract.
+
 **Setup**
 
 1. Keep the `env.example` defaults `CELERY_ENABLED=true`, `CELERY_OUTBOX_RETAIN_AFTER_RELAY=true`, `CELERY_DRAIN_OUTBOX_INTERVAL_SECONDS=3`, `ENVIRONMENT=development` (Adminer, Flower and Redis Commander only start in development) and `EMAIL_USE_CONSOLE=true` (emails are logged, not sent). If `.secrets` sets any of them differently, remove that line. No seeded users are needed. `SEED_DB_WITH_TEST_DATA` can be either value: the seed script inserts its rows directly, without domain events, so it writes no outbox rows, and none of its usernames are used here.

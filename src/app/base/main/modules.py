@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.core.common.entities.types_ import UserId
 from app.base.core.common.events.domain_event import DomainEvent
+from app.base.core.common.ports.account_deletion_participant import AccountDeletionParticipant
 from app.base.core.common.ports.event_handler import EventHandler
 from app.modules.notifications.main import module as notifications
 from app.modules.organizations.main import module as organizations
@@ -100,6 +101,10 @@ class Unit(Protocol):
     # Its development-data seed functions, which scripts/seed_db.py runs after
     # base's own users and API keys (Step 4g). Empty when it seeds nothing.
     SEEDS: tuple[Seed, ...]
+    # Its parts in deleting an account (docs/plans/17-security.md, Step 5d;
+    # Decision 79): classes its web providers bind, asked in registration order
+    # what the user is the last owner of. Empty when it holds no such data.
+    ACCOUNT_DELETION_PARTICIPANTS: tuple[type[AccountDeletionParticipant], ...]
 
     # Its private routers in the web app, under /api/v1, in include order. A
     # function rather than a constant: each router needs the session cookie's
@@ -193,6 +198,20 @@ def collect_routers(per_unit: Iterable[Sequence[APIRouter]]) -> tuple[APIRouter,
     base's own routes.
     """
     return tuple(router for routers in per_unit for router in routers)
+
+
+def collect_account_deletion_participants(
+    per_unit: Iterable[Sequence[type[AccountDeletionParticipant]]],
+) -> tuple[type[AccountDeletionParticipant], ...]:
+    """
+    Combines every registered unit's account-deletion participants into the one
+    list deleting an account asks (docs/plans/17-security.md, Step 5d; Decision
+    79), units in registration order and each unit's in the order it lists them,
+    so a refusal's list of sole-owned items reads the same every time. The web
+    container builds each class for the request. With no units, deleting an
+    account asks nobody, and only base's own data goes.
+    """
+    return tuple(participant for participants in per_unit for participant in participants)
 
 
 def collect_table_mappings(per_unit: Iterable[Sequence[TableMapping]]) -> tuple[TableMapping, ...]:

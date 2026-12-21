@@ -3,6 +3,10 @@ import pytest
 from app.base.core.common.exceptions import BusinessTypeError
 from app.base.core.common.value_objects.username import Username
 
+# A username's rules apply when signing up and when editing a profile
+# (docs/plans/user-stories/account-user-stories.md).
+pytestmark = [pytest.mark.story("USR.D1.US.J1.A1"), pytest.mark.story("USR.D2.US.J3.A2")]
+
 
 @pytest.mark.parametrize(
     "username",
@@ -63,5 +67,24 @@ def test_accepts_correct_names(username: str) -> None:
     ],
 )
 def test_rejects_incorrect_names(username: str) -> None:
+    with pytest.raises(BusinessTypeError):
+        Username(username)
+
+
+# docs/plans/17-security.md, Step 3e. A username reaches the logs and alert emails, and SQL, so it
+# can't carry a line break (SEC.D3.AT.J2.A2: a forged log line) or SQL text (SEC.D3.AT.J2.A1).
+# Built before plan 17, so these pass on their first run: no RED possible.
+
+
+@pytest.mark.story("SEC.D3.AT.J2.A2")
+@pytest.mark.parametrize("username", ["peter\nparker", "peterparker\n", "peter\rparker"])
+def test_rejects_a_line_break(username: str) -> None:
+    with pytest.raises(BusinessTypeError):
+        Username(username)
+
+
+@pytest.mark.story("SEC.D3.AT.J2.A1")
+@pytest.mark.parametrize("username", ["' OR 1=1 --", "admin'--", "x; DROP TABLE users"])
+def test_rejects_sql_text(username: str) -> None:
     with pytest.raises(BusinessTypeError):
         Username(username)

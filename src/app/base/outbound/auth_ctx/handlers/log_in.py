@@ -71,6 +71,10 @@ class LogIn:
         else:
             user = await self._user_tx_storage.get_by_username(identifier)
         if user is None:
+            # The same password work as a wrong password, so an unknown username can't be told
+            # apart by how long the answer takes (docs/plans/17-security.md, Step 3d;
+            # SEC.D3.AT.J1.A4).
+            await self._user_service.hash_password_for_timing(password)
             raise AuthenticationError
 
         if not await self._user_service.is_password_valid(user, password):

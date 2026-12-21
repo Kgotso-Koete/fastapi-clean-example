@@ -12,6 +12,9 @@ from app.modules.organizations.inbound.http.private_api.decline_organization_inv
     make_decline_organization_invitation_router,
 )
 from app.modules.organizations.inbound.http.private_api.delete_organization import make_delete_organization_router
+from app.modules.organizations.inbound.http.private_api.export_my_memberships import (
+    make_export_my_memberships_router,
+)
 from app.modules.organizations.inbound.http.private_api.invite_organization_member import (
     make_invite_organization_member_router,
 )
@@ -22,6 +25,9 @@ from app.modules.organizations.inbound.http.private_api.list_organization_member
 )
 from app.modules.organizations.inbound.http.private_api.remove_organization_member import (
     make_remove_organization_member_router,
+)
+from app.modules.organizations.inbound.http.private_api.request_membership_export_email import (
+    make_request_membership_export_email_router,
 )
 from app.modules.organizations.inbound.http.private_api.update_organization import make_update_organization_router
 
@@ -42,6 +48,11 @@ def make_organizations_router(*, cookie_name: str) -> APIRouter:
     router.include_router(make_change_organization_member_role_router())
     router.include_router(make_list_my_organizations_router())
     router.include_router(make_list_my_invitations_router())
+    # /memberships/export/ can't be mistaken for an /{organization_id}/... route: no GET route
+    # there has "export" as its second part (docs/plans/17-security.md, Step 5b-2).
+    router.include_router(make_export_my_memberships_router())
+    # The same export, emailed (Step 5b-5; Decision 75).
+    router.include_router(make_request_membership_export_email_router())
     router.include_router(make_list_organization_members_router())
     router.include_router(make_delete_organization_router())
     router.include_router(make_update_organization_router())

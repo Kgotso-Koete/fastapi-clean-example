@@ -6,7 +6,7 @@
 
 The original author's commit https://github.com/ivan-borovets/fastapi-clean-example/commit/5d68d52c9635c7da74d4d45ffb58493f267531aa (2026-10-06, about 100 files) is mostly tooling and refactoring of files this codebase has since built on, so it is **not merged**. This plan brings in the pieces worth having, by hand, one small step at a time. The reasons for what is taken, adapted or left out are in `docs/plans/0-production-readiness-roadmap.md`, "Upstream 'Autumn 2026 Updates & Fixes'".
 
-**How each piece of the original author's code comes in:** before it lands, the AI agent explains in chat what it does and why it's worth having (`agents.md` 5.2), shows the original code and says what, if anything, differs here. The original author's code is ported as written, with this codebase's explanatory comments added (`agents.md` 5.1); it isn't "improved" on the way in.
+**How each piece of the original author's code comes in:** before it lands, the AI agent explains in chat what it does and why it's worth having (`AGENTS.md` 5.2), shows the original code and says what, if anything, differs here. The original author's code is ported as written, with this codebase's explanatory comments added (`AGENTS.md` 5.1); it isn't "improved" on the way in.
 
 Not user-facing: this is maintenance under the existing features, so there are no user stories.
 
@@ -24,7 +24,7 @@ Not user-facing: this is maintenance under the existing features, so there are n
 
 ### Step 1: dependency upgrades
 
-The roadmap's P0 item "bump dependencies with known vulnerabilities flagged by `pip-audit`", using the original author's tested versions as the starting point. Every pin stays exact (`agents.md` 5.3). Each package's changelog is read before bumping, starting with the ones this codebase's auth and routing rely on (`starlette`, `fastapi`, `pyjwt`, `sqlalchemy`).
+The roadmap's P0 item "bump dependencies with known vulnerabilities flagged by `pip-audit`", using the original author's tested versions as the starting point. Every pin stays exact (`AGENTS.md` 5.3). Each package's changelog is read before bumping, starting with the ones this codebase's auth and routing rely on (`starlette`, `fastapi`, `pyjwt`, `sqlalchemy`).
 
 Done in two halves, so a failure points at one group:
 
@@ -42,7 +42,7 @@ Done in two halves, so a failure points at one group:
 
 **1b. Development tools** (upstream versions where upstream has them):
 - `httpx2` 2.5.0 → 2.13.1, `import-linter` 2.11 → 2.15, `mypy` 2.1.0 → 2.4.0, `pip-audit` 2.10.0 → 2.10.1, `pytest` 9.0.3 → 9.1.1, `pytest-asyncio` 1.3.0 → 1.4.0, `ruff` 0.15.12 → 0.16.10, `slotscheck` 0.19.1 → 0.21.0, `tombi` 0.11.3 → 1.7.3 (a major version).
-- A newer `ruff` or `mypy` may report things the old one didn't. Each finding is fixed at its cause, never silenced (`agents.md` 4.4 and 5.5).
+- A newer `ruff` or `mypy` may report things the old one didn't. Each finding is fixed at its cause, never silenced (`AGENTS.md` 4.4 and 5.5).
 - Not taken: `prek` (replaces `pre-commit`), `pytest-xdist` (parallel tests, a plan of its own), `shellcheck-py`. `jsonschema` arrives in Step 5, where its test needs it.
 
 **1a result (2026-10-07):** `make check` 479 passed; `make test-docker` 735 passed, plus the 8-step migration stairway. `make pip-audit` no longer lists `starlette`, `pyjwt` or `pydantic-settings`. It still lists eight packages this codebase doesn't pin directly: runtime `anyio`, `cryptography`, `msgpack` and `urllib3`, and dev-only `httpx2`/`httpcore2`, `pip` and `virtualenv`. They are pinned with exact `[tool.uv] constraint-dependencies` in `pyproject.toml` (decided by the human maintainer, 2026-10-07, so every new version is written down, not only in `uv.lock`): `anyio==4.14.2`, `cryptography==50.0.0`, `msgpack==1.2.1`, `pip==26.2`, `urllib3==2.8.0`, `virtualenv==21.7.13`, each the highest fix version `pip-audit` named. A constraint fixes a version without making the package a direct dependency, so `deptry` is unaffected. Done together with 1b, so one `make test-docker` covers both.
@@ -90,7 +90,7 @@ Lets a `PATCH` tell three states apart for each field: set it, clear it (`null`)
 
 Today `main/ioc/outbound.py` hard-codes `connect_args={"connect_timeout": 5}`. Upstream makes it a setting; here that is `SqlaSettings.CONNECT_TIMEOUT_S` (whole seconds, default `5`, so behaviour is unchanged), set with the environment variable `SQLA_CONNECT_TIMEOUT_S`. Like the other `SQLA_` settings (`SQLA_ECHO`, `SQLA_POOL_SIZE`, ...), it is not listed in `env.example`: they all run on their defaults unless set.
 
-- Tests (done): `tests/unit/main/config/test_loader.py` asserts the new field is read from `SQLA_CONNECT_TIMEOUT_S` and defaults to `5` (`agents.md` 2.3). `tests/unit/main/ioc/test_outbound.py` asserts the engine passes it to the driver: `create_async_engine` is swapped for a recorder, so no timing and no database is involved.
+- Tests (done): `tests/unit/main/config/test_loader.py` asserts the new field is read from `SQLA_CONNECT_TIMEOUT_S` and defaults to `5` (`AGENTS.md` 2.3). `tests/unit/main/ioc/test_outbound.py` asserts the engine passes it to the driver: `create_async_engine` is swapped for a recorder, so no timing and no database is involved.
 - **Done (2026-10-09):** both RED confirmed (the loader had no `CONNECT_TIMEOUT_S`; the engine still sent `5` when the setting said `7`), then GREEN: `make check` 487 passed.
 
 ### Step 4b: don't log the database password
@@ -159,7 +159,7 @@ These test behaviour that already exists, so most pass on their first run; for t
 
 ### Step 7: docs and release
 
-`README.md` and roadmap sync (the upstream item done, apart from the parts it adapts or leaves out), wiki updates for anything user-visible (`SQLA_CONNECT_TIMEOUT_S`, the log format), and a `CHANGELOG.md` entry (`agents.md` 1.4).
+`README.md` and roadmap sync (the upstream item done, apart from the parts it adapts or leaves out), wiki updates for anything user-visible (`SQLA_CONNECT_TIMEOUT_S`, the log format), and a `CHANGELOG.md` entry (`AGENTS.md` 1.4).
 
 - **Done (2026-10-09), after the human checks passed** (the human maintainer chose that order: checks, then docs, then commit): `CHANGELOG.md` `[0.18.0]`; `README.md` and the roadmap mark this plan and the P0 `pip-audit` item done (the coverage-gating item stays open, and the debug-route item gains the new path); the wiki covers the connect timeout, cause logging, `SqlaFlusher`'s error handling, request-body examples (a new section in `adding-a-rest-endpoint.md`), the updated `sign_up` code and the CI coverage step. `pyproject.toml`'s `version = "0.2"` is left as it is: it has never tracked the changelog.
 
@@ -176,7 +176,29 @@ These test behaviour that already exists, so most pass on their first run; for t
 
 ## Human checks
 
-Every command's output is human-readable (`agents.md` 1.3).
+**Since plan 17 (Step 2c), every POST, PUT, PATCH and DELETE outside `/public` needs a CSRF token, logging in included.** These checks were written before that and send none, so to run them as written, switch the CSRF check off for the session (`docs/plans/17-security.md`, Decision 55). Add this line at the end of `.secrets`:
+
+```
+CSRF_ENABLED=false
+```
+
+Then stop the stack, and start it again with the new setting:
+
+```shell
+make down
+```
+
+- `make down` stops and removes the stack's containers. The next `make upd` starts a fresh database, filled again by the seed script when `SEED_DB_WITH_TEST_DATA=true` (Postgres keeps its data in an anonymous volume, which a new `up` doesn't reuse).
+
+```shell
+make upd
+```
+
+- `make upd` writes a fresh `.env` from `env.example` and `.secrets`, then starts the stack in the background.
+
+When you're done, remove the line from `.secrets` and run `make down` and `make upd` again. These checks test this plan's features, not the CSRF check; plan 17's D2 checks cover that, and show how a client follows the token contract.
+
+Every command's output is human-readable (`AGENTS.md` 1.3).
 
 **Results (2026-10-09): checks 1 to 5 passed.** `pip-audit` found no known vulnerabilities; peter's login, organizations and public-API profile all answered; with the database stopped, login gave `503` and the log line `Handled exception: StorageError — ; caused by: OperationalError`; the engine's log read `Async engine created for db_pg:5432/clean-example`; all 10 routes listed their examples, and the sign-up example worked (tried from `/docs` in the browser). **Note on check 3:** it failed in 0.085 seconds, not about 5. With the container stopped, the hostname `db_pg` doesn't resolve, so the connection fails at once, before the timeout matters; the check proves "fails fast, and says why", and the timeout itself (a host that resolves but doesn't answer) is proven by `test_engine_uses_the_configured_connect_timeout`. The first `make upd` after `make down` reported `db_pg` unhealthy and the second succeeded: Postgres slow to report healthy, unrelated to this plan.
 

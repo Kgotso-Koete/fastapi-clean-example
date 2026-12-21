@@ -1,6 +1,7 @@
 from typing import cast
 
 import httpx2
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,6 +13,9 @@ from app.base.outbound.auth_ctx.model import AuthSession
 from tests.base.integration.with_infra.account.constants import AUTH_COOKIE_NAME
 from tests.base.integration.with_infra.factories import create_raw_now
 from tests.base.integration.with_infra.users.constants import USERS_ENDPOINT
+
+# Staying logged in while active (docs/plans/user-stories/account-user-stories.md).
+pytestmark = pytest.mark.story("USR.D1.US.J2.A2")
 
 
 async def test_returns_200_and_extends_session_when_session_nears_expiration(

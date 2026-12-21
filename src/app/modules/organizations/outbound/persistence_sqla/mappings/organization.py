@@ -17,7 +17,14 @@ organizations_table = Table(
     Column("description", String, nullable=False),
     # No ondelete: deleting a user must not silently take their
     # organization (and every other member's access to it) with them.
-    Column("created_by_user_id", UUID(as_uuid=True), ForeignKey("users.id"), nullable=False),
+    # SET NULL since docs/plans/17-security.md, Step 5a (SEC.D5.US.J1.A3): the organization still
+    # stays, and only the deleted creator's id is cleared, so an account can be deleted at all.
+    Column(
+        "created_by_user_id",
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    ),
     Column("created_at", DateTime(timezone=True), nullable=False),
 )
 

@@ -27,6 +27,9 @@ TODAYS_COMMAND_TREE: list[tuple[str, list[list[str]]]] = [
     ("cli users revoke-admin", [["--user-id"]]),
     ("cli users activate-user", [["--user-id"]]),
     ("cli users deactivate-user", [["--user-id"]]),
+    # Deleting data whose time is up, run by cron (docs/plans/17-security.md, Step 5f).
+    ("cli retention", []),
+    ("cli retention purge", []),
 ]
 
 

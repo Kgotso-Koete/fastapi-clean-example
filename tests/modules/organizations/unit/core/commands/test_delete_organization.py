@@ -131,6 +131,7 @@ async def test_an_admin_or_member_cannot_delete_the_organization(caller_role: Or
 
 
 @pytest.mark.story("ORG.D1.US.J2.A1")
+@pytest.mark.story("SEC.D6.AT.J1.A1")
 async def test_a_non_member_is_told_the_organization_does_not_exist() -> None:
     # 404 rather than 403, as everywhere in this context: an outsider can't
     # even confirm the organization exists.

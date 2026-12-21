@@ -11,6 +11,9 @@ from tests.base.integration.with_infra.factories import create_user
 # Description into text and back, with NULL for none
 # (docs/plans/10-profile-editing.md, Step 2). The conversion itself is unit
 # tested in tests/base/unit/outbound/persistence_sqla/mappings/test_composite_description.py.
+# A description is edited by its owner and by an admin
+# (docs/plans/user-stories/account-user-stories.md, admin-user-stories.md).
+pytestmark = [pytest.mark.story("USR.D2.US.J3.A2"), pytest.mark.story("ADM.D1.AD.J2.A4")]
 
 
 async def _reload(it_session: AsyncSession, user: User) -> User:

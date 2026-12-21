@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.base.core.commands.ports.transaction_manager import TransactionManager
 from app.base.core.commands.ports.utc_timer import UtcTimer
 from app.base.core.common.authorization.current_user_service import CurrentUserService
+from app.base.core.common.ports.email_sender import EmailSender
 from app.base.core.common.ports.event_dispatcher import EventDispatcher
 from app.base.core.common.ports.user_finder import UserFinder
 from app.modules.organizations.core.commands.accept_organization_invitation import AcceptOrganizationInvitation
@@ -20,9 +21,13 @@ from app.modules.organizations.core.commands.delete_organization import DeleteOr
 from app.modules.organizations.core.commands.invite_organization_member import InviteOrganizationMember
 from app.modules.organizations.core.commands.ports.organization_repository import OrganizationRepository
 from app.modules.organizations.core.commands.remove_organization_member import RemoveOrganizationMember
+from app.modules.organizations.core.commands.request_membership_export_email import RequestMembershipExportEmail
 from app.modules.organizations.core.commands.update_organization import UpdateOrganization
 from app.modules.organizations.core.common.authorization.current_organization_service import CurrentOrganizationService
 from app.modules.organizations.core.common.authorization.organization_ports import MembershipChecker
+from app.modules.organizations.core.common.events.handlers.email_membership_export import EmailMembershipExport
+from app.modules.organizations.core.common.ports.membership_export_reader import MembershipExportReader
+from app.modules.organizations.core.queries.export_my_memberships import ExportMyMemberships
 from app.modules.organizations.core.queries.list_my_invitations import ListMyInvitations
 from app.modules.organizations.core.queries.list_my_organizations import ListMyOrganizations
 from app.modules.organizations.core.queries.list_organization_members import ListOrganizationMembers
@@ -31,6 +36,10 @@ from app.modules.organizations.main.config.settings import OrganizationSettings
 from app.modules.organizations.main.ioc.providers import (
     OrganizationsPublicApiProvider,
     OrganizationsWebProvider,
+    OrganizationsWorkerProvider,
+)
+from app.modules.organizations.outbound.adapters.sqla_account_deletion_participant import (
+    SqlaAccountDeletionParticipant,
 )
 from app.modules.organizations.outbound.adapters.sqla_membership_checker import SqlaMembershipChecker
 from app.modules.organizations.outbound.adapters.sqla_organization_reader import SqlaOrganizationReader
@@ -60,6 +69,22 @@ WEB_BINDINGS: Mapping[Any, type[Any]] = {
     ListMyOrganizations: ListMyOrganizations,
     ListMyInvitations: ListMyInvitations,
     ListOrganizationMembers: ListOrganizationMembers,
+    # The user's data export (docs/plans/17-security.md, Step 5b-2): web only.
+    ExportMyMemberships: ExportMyMemberships,
+    # The export's read, a port of its own in core/common (Decision 76).
+    MembershipExportReader: SqlaOrganizationReader,
+    # The emailed export (Step 5b-5): the POST's command, and the handler, which runs inline in
+    # the web process when Celery is off.
+    RequestMembershipExportEmail: RequestMembershipExportEmail,
+    EmailMembershipExport: EmailMembershipExport,
+    # Organizations' part in deleting an account (Step 5d; Decision 79).
+    SqlaAccountDeletionParticipant: SqlaAccountDeletionParticipant,
+}
+
+# The worker's (Step 5b-5): only the emailed export's handler and its read, for when Celery is on.
+WORKER_BINDINGS: Mapping[Any, type[Any]] = {
+    MembershipExportReader: SqlaOrganizationReader,
+    EmailMembershipExport: EmailMembershipExport,
 }
 
 # The public API's: the two read-only routes and what they need, no writes.
@@ -107,12 +132,18 @@ class FakeBaseProvider(Provider):
     def provide_organization_settings(self) -> OrganizationSettings:
         return OrganizationSettings()
 
+    # Bound by shared at every entrypoint that sends email; the export's handler sends one.
+    @provide
+    def provide_email_sender(self) -> EmailSender:
+        return AsyncMock()
+
 
 @pytest.mark.parametrize(
     ("organizations_provider", "bindings"),
     [
         pytest.param(OrganizationsWebProvider, WEB_BINDINGS, id="web"),
         pytest.param(OrganizationsPublicApiProvider, PUBLIC_API_BINDINGS, id="public_api"),
+        pytest.param(OrganizationsWorkerProvider, WORKER_BINDINGS, id="worker"),
     ],
 )
 async def test_each_entrypoints_provider_builds_todays_organizations_bindings(

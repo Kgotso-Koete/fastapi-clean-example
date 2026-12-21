@@ -1,4 +1,5 @@
 import httpx2
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.core.common.entities.types_ import UserRole
@@ -13,6 +14,9 @@ from tests.base.integration.with_infra.factories import (
     create_user_with_password,
 )
 from tests.base.integration.with_infra.users.constants import USERS_ENDPOINT
+
+# An admin reactivating an account (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D1.AD.J2.A2")
 
 
 async def test_returns_204_and_activates_user(
@@ -116,6 +120,8 @@ async def test_returns_204_and_activates_admin_when_super_admin(
     assert target.is_active is True
 
 
+# Also proves nobody can change a SUPER_ADMIN through the app.
+@pytest.mark.story("ADM.D2.AD.J3.A3")
 async def test_returns_403_when_super_admin_targets_super_admin(
     it_client: httpx2.AsyncClient,
     it_session: AsyncSession,

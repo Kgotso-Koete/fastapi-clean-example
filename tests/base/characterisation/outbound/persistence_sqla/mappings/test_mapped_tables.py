@@ -23,6 +23,10 @@ TODAYS_MAPPED_TABLES = {
     "auth_sessions": "AuthSession",
     "event_outbox": "OutboxMessage",
     "api_keys": "ApiKey",
+    # The abuse-limit counts, added deliberately by docs/plans/17-security.md, Step 1c.
+    "rate_limit_buckets": "RateLimitBucket",
+    # The password-reset tokens, added deliberately by docs/plans/17-security.md, Step 4b.
+    "password_reset_tokens": "PasswordResetToken",
     "organizations": "Organization",
     "organization_memberships": "OrganizationMembership",
 }

@@ -1,7 +1,7 @@
 <!-- The user stories of the Organizations feature (docs/plans/9-organizations.md), as one HTML table that
 stands on its own: copy it anywhere and it says what it is, how to read it, and where every story stands.
 Written on 2026-11-15, after the feature was built; it is also the template for future stories files. The
-rules are in agents.md, section 6.1. Colours show in VS Code's Markdown preview; GitHub drops them. -->
+rules are in AGENTS.md, section 6.1. Colours show in VS Code's Markdown preview; GitHub drops them. -->
 
 <table>
 <thead>

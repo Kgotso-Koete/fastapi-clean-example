@@ -2,6 +2,7 @@ from typing import Any
 from uuid import UUID
 
 import httpx2
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.core.common.entities.api_key import ApiKey
@@ -13,6 +14,9 @@ from tests.base.integration.with_infra.users.constants import USERS_ENDPOINT
 
 # No /public prefix -- see conftest.py's own note on this.
 API_KEYS_ENDPOINT = "/v1/api-keys/"
+
+# An admin deactivating an account revokes its keys (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D1.AD.J2.A1")
 
 
 async def _issue_key(

@@ -113,6 +113,7 @@ async def test_add_then_get_by_id_round_trips(
 
 @pytest.mark.asyncio
 @pytest.mark.story("ORG.D1.US.J2.A1")
+@pytest.mark.story("SEC.D6.AT.J1.A1")
 async def test_get_by_id_returns_none_for_an_unknown_id(it_session: AsyncSession) -> None:
     sut = SqlaOrganizationRepository(it_session)
 
@@ -188,6 +189,7 @@ async def test_an_accepted_membership_round_trips_its_accepted_at(
 
 @pytest.mark.asyncio
 @pytest.mark.story("ORG.D1.US.J2.A1")
+@pytest.mark.story("SEC.D6.AT.J1.A1")
 async def test_get_membership_by_id_returns_none_for_a_membership_in_another_organization(
     it_session: AsyncSession,
     it_user_service: UserService,

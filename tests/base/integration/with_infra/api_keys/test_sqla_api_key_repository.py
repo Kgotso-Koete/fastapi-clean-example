@@ -16,6 +16,11 @@ from tests.base.integration.with_infra.factories import create_user
 # unit test would construct it against a fake, just with a real Postgres
 # session underneath.
 
+# Storing and finding a key serve getting one; revoke_all_for_user serves an admin
+# deactivating an account, marked on its own tests
+# (docs/plans/user-stories/account-user-stories.md, admin-user-stories.md).
+pytestmark = pytest.mark.story("USR.D3.IN.J1.A2")
+
 
 async def _persist_user(it_session: AsyncSession, it_user_service: UserService) -> UserId:
     # create_user() is sync (no password hashing involved) -- plenty for
@@ -97,6 +102,7 @@ async def test_get_by_key_hash_returns_none_for_an_unknown_hash(it_session: Asyn
     assert found is None
 
 
+@pytest.mark.story("ADM.D1.AD.J2.A1")
 @pytest.mark.asyncio
 async def test_revoke_all_for_user_revokes_only_that_users_unrevoked_keys(
     it_session: AsyncSession,
@@ -130,6 +136,7 @@ async def test_revoke_all_for_user_revokes_only_that_users_unrevoked_keys(
     assert not found_b1.is_revoked
 
 
+@pytest.mark.story("ADM.D1.AD.J2.A1")
 @pytest.mark.asyncio
 async def test_revoke_all_for_user_is_a_no_op_on_already_revoked_keys(
     it_session: AsyncSession,

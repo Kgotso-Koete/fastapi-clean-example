@@ -16,12 +16,23 @@ from typing import Any
 from dishka import Provider
 from fastapi import APIRouter
 
+from app.base.core.common.events.account_deleted import AccountDeletedEvent
 from app.base.core.common.events.domain_event import DomainEvent
+from app.base.core.common.events.password_changed import PasswordChangedEvent
+from app.base.core.common.events.password_reset_requested import PasswordResetRequestedEvent
 from app.base.core.common.events.user_registered import UserRegisteredEvent
+from app.base.core.common.ports.account_deletion_participant import AccountDeletionParticipant
 from app.base.core.common.ports.event_handler import EventHandler
+from app.modules.notifications.core.common.events.handlers.send_account_deleted_email import (
+    SendAccountDeletedEmail,
+)
 from app.modules.notifications.core.common.events.handlers.send_organization_invitation_email import (
     SendOrganizationInvitationEmail,
 )
+from app.modules.notifications.core.common.events.handlers.send_password_changed_email import (
+    SendPasswordChangedEmail,
+)
+from app.modules.notifications.core.common.events.handlers.send_password_reset_email import SendPasswordResetEmail
 from app.modules.notifications.core.common.events.handlers.send_welcome_email import SendWelcomeEmail
 from app.modules.notifications.main.ioc.providers import (
     NotificationsCliProvider,
@@ -45,12 +56,21 @@ NEEDS: tuple[str, ...] = ("organizations", "shared")
 WEB_SUBSCRIPTIONS: Mapping[type[DomainEvent], Sequence[type[EventHandler[Any]]]] = {
     UserRegisteredEvent: (SendWelcomeEmail,),
     OrganizationInvitationCreatedEvent: (SendOrganizationInvitationEmail,),
+    # The password reset (docs/plans/17-security.md, Step 4b): only the web app offers it.
+    PasswordResetRequestedEvent: (SendPasswordResetEmail,),
+    # "Your password was changed" (Step 4h; Decision 71): a reset, the user's own change, or an
+    # admin setting it.
+    PasswordChangedEvent: (SendPasswordChangedEmail,),
+    # "Your account was deleted" (Step 5d; Decision 80): only the web app deletes accounts.
+    AccountDeletedEvent: (SendAccountDeletedEmail,),
 }
 
-# The CLI's event subscriptions: the CLI creates users but has no organization
-# commands, so only the welcome email.
+# The CLI's event subscriptions: the CLI creates users and sets their passwords,
+# but has no organization commands, so the welcome email and "your password was
+# changed" (docs/plans/17-security.md, Step 4h).
 CLI_SUBSCRIPTIONS: Mapping[type[DomainEvent], Sequence[type[EventHandler[Any]]]] = {
     UserRegisteredEvent: (SendWelcomeEmail,),
+    PasswordChangedEvent: (SendPasswordChangedEmail,),
 }
 
 # The dishka providers that bind its handlers at each entrypoint that runs
@@ -66,6 +86,10 @@ TABLE_MAPPINGS: tuple[Callable[[], None], ...] = ()
 
 # Its development-data seed functions: none. Notifications stores nothing of its own.
 SEEDS: tuple[Callable[..., Awaitable[None]], ...] = ()
+
+# Its parts in deleting an account (docs/plans/17-security.md, Step 5d): none. Notifications
+# stores nothing of its own; the emails waiting in the outbox are base's to clear.
+ACCOUNT_DELETION_PARTICIPANTS: tuple[type[AccountDeletionParticipant], ...] = ()
 
 
 # Its private routers: none. Notifications only reacts to events. The

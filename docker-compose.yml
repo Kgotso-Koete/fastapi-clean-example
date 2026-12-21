@@ -18,6 +18,20 @@ services:
     environment:
       - COVERAGE_FILE=/tmp/.coverage
     command: ["start", "8000"]
+    # Production logs are this container's own output, which Docker keeps
+    # with no size limit by default ("max-size ... Defaults to -1
+    # (unlimited)": https://docs.docker.com/engine/logging/drivers/json-file/#options).
+    # The logs may hold personal information, which POPIA says mustn't be
+    # kept for ever, and an unlimited log can also fill the disk. So Docker
+    # starts a new file at 50 MB and keeps the newest 10, at most 500 MB;
+    # the oldest file is deleted. Like nginx's logrotate, the limit is by
+    # size, not by days (docs/plans/17-security.md, Decisions 18 and 82).
+    # `docker compose logs` still reads every kept file.
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "10"
 
   db_pg:
     image: postgres:18-alpine
@@ -38,7 +52,8 @@ services:
   # --- Celery broker + worker (per-handler background event dispatch) ---
   # See docs/plans/3-celery-redis-events.md for the full design.
 
-  # Every service below is behind the "celery" Compose profile, activated
+  # Every service below is behind the "celery" Compose profile (redis also
+  # behind "rate-limit-redis", see its own comment), activated
   # by default via COMPOSE_PROFILES=celery in env.example -- a deployment
   # that sets CELERY_ENABLED=false (see EventHandler.DISPATCH_MODE
   # fallback in HybridEventDispatcher) can also set COMPOSE_PROFILES=
@@ -46,10 +61,16 @@ services:
   # intentionally has no depends_on for `redis` -- it no longer strictly
   # requires it.
 
+  # One Redis, shared by every user of it, each in its own logical database:
+  # Celery (REDIS_DB, REDIS_RESULT_DB) and, when RATE_LIMIT_STORE=redis, the
+  # abuse-limit counts (REDIS_RATE_LIMIT_DB). Each profile names one reason
+  # to start it, so it starts if any user needs it, and a stack never runs
+  # two (docs/plans/17-security.md, Decision 45). A later cache would add
+  # "cache-redis" here.
   redis:
     image: redis:8-alpine
     restart: on-failure
-    profiles: ["celery"]
+    profiles: ["celery", "rate-limit-redis"]
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     healthcheck:
@@ -77,6 +98,13 @@ services:
     env_file:
       - .env
     command: ["worker"]
+    # The same log rotation as `app` (see its comment): the worker sends the
+    # emails, so its log names their recipients.
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "10"
     healthcheck:
       # --timeout gives Celery's own inspect command a generous reply-wait
       # window; Docker's own `timeout:` below is set comfortably longer
@@ -120,18 +148,21 @@ services:
       - "127.0.0.1:${FLOWER_PORT:-5555}:5555"
 
   # Redis Commander -- browse the actual Redis contents (broker queue in
-  # REDIS_DB, task results in REDIS_RESULT_DB) the way Adminer does for
-  # Postgres and Flower does for Celery's own task-level view.
-  # Also dev-only, same "celery-development" reasoning as `flower` above.
+  # REDIS_DB, task results in REDIS_RESULT_DB, the abuse-limit counts in
+  # REDIS_RATE_LIMIT_DB) the way Adminer does for Postgres and Flower does
+  # for Celery's own task-level view.
+  # Also dev-only, same "celery-development" reasoning as `flower` above, and
+  # "rate-limit-redis-development" so it runs whenever Redis does in
+  # development, even with Celery off (docs/plans/17-security.md, Decision 47).
   redis-commander:
     image: rediscommander/redis-commander:latest
     restart: unless-stopped
-    profiles: ["celery-development"]
+    profiles: ["celery-development", "rate-limit-redis-development"]
     depends_on:
       redis:
         condition: service_healthy
     environment:
-      - REDIS_HOSTS=broker:redis:6379:0,results:redis:6379:1
+      - REDIS_HOSTS=broker:redis:6379:0,results:redis:6379:1,rate-limits:redis:6379:${REDIS_RATE_LIMIT_DB:-2}
     ports:
       - "127.0.0.1:${REDIS_COMMANDER_PORT:-8081}:8081"
 

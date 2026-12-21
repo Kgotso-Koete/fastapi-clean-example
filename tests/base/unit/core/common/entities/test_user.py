@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
+import pytest
+
 from app.base.core.common.entities.types_ import UserId, UserPasswordHash, UserRole
 from app.base.core.common.entities.user import User
 from app.base.core.common.value_objects.description import Description
@@ -8,6 +10,9 @@ from app.base.core.common.value_objects.email import Email
 from app.base.core.common.value_objects.phone_number import PhoneNumber
 from app.base.core.common.value_objects.username import Username
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
+
+# A user's description, edited on their profile (docs/plans/user-stories/account-user-stories.md).
+pytestmark = pytest.mark.story("USR.D2.US.J3.A2")
 
 _DEFAULT_NOW = UtcDatetime(datetime(2026, 1, 1, tzinfo=UTC))
 

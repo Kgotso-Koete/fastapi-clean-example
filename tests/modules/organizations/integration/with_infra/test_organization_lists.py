@@ -135,6 +135,7 @@ async def test_list_members_returns_200_for_a_plain_member_with_usernames_only(
 
 @pytest.mark.story("ORG.D3.OM.J3.A1")
 @pytest.mark.story("ORG.D1.US.J2.A1")
+@pytest.mark.story("SEC.D6.AT.J1.A1")
 async def test_list_members_returns_404_for_an_outsider(
     it_client: httpx2.AsyncClient,
     it_session: AsyncSession,

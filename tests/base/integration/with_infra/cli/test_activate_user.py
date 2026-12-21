@@ -10,6 +10,9 @@ from app.base.core.common.services.user import UserService
 from app.base.main.cli.root_group import root_group
 from tests.base.integration.with_infra.factories import create_user_with_password
 
+# An admin reactivating an account, from the CLI (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D1.AD.J2.A2")
+
 
 @pytest.fixture
 async def it_cli_inactive_user(

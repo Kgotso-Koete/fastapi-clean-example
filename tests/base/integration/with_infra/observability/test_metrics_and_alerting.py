@@ -11,6 +11,7 @@ from app.base.main.config.settings import AlertSettings, AppSettings
 from app.base.main.run import make_app
 from tests.base.integration.with_infra.account.constants import SIGN_UP_ENDPOINT
 from tests.base.integration.with_infra.authentication import authenticate
+from tests.base.integration.with_infra.csrf import follow_csrf_contract
 from tests.base.integration.with_infra.factories import (
     create_raw_email,
     create_raw_password,
@@ -97,6 +98,9 @@ async def it_client(it_fastapi_app: FastAPI) -> AsyncIterator[httpx2.AsyncClient
             base_url="http://test",
         ) as client,
     ):
+        # Every write needs a CSRF token (docs/plans/17-security.md, Step 2c), as for the shared
+        # it_client this fixture overrides.
+        await follow_csrf_contract(client)
         yield client
 
 
@@ -107,6 +111,10 @@ async def test_metrics_endpoint_is_exposed_in_prometheus_format(it_client: httpx
     assert r.headers["content-type"].startswith("text/plain")
 
 
+# SEC.D3.AT.J1.A2 (docs/plans/17-security.md, Step 3b): an attacker wants to read exception text in
+# a 500 response, so that they learn the code and libraries to aim at. Built before plan 17, so the
+# tag was added to a test that already passed.
+@pytest.mark.story("SEC.D3.AT.J1.A2")
 async def test_unhandled_exception_returns_generic_500_without_leaking_internals(
     it_client: httpx2.AsyncClient,
 ) -> None:
@@ -118,6 +126,7 @@ async def test_unhandled_exception_returns_generic_500_without_leaking_internals
     assert "simulated unhandled error" not in r.text
 
 
+@pytest.mark.story("SEC.D3.AT.J1.A2")
 async def test_unhandled_exception_is_logged_with_its_traceback(
     it_client: httpx2.AsyncClient,
     caplog: pytest.LogCaptureFixture,

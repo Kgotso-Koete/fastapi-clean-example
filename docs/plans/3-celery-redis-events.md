@@ -269,6 +269,28 @@ Raised directly by the user after manually verifying both the Celery-enabled and
 
 ## Human checks
 
+**Since plan 17 (Step 2c), every POST, PUT, PATCH and DELETE outside `/public` needs a CSRF token, logging in included.** These checks were written before that and send none, so to run them as written, switch the CSRF check off for the session (`docs/plans/17-security.md`, Decision 55). Add this line at the end of `.secrets`:
+
+```
+CSRF_ENABLED=false
+```
+
+Then stop the stack, and start it again with the new setting:
+
+```shell
+make down
+```
+
+- `make down` stops and removes the stack's containers. The next `make upd` starts a fresh database, filled again by the seed script when `SEED_DB_WITH_TEST_DATA=true` (Postgres keeps its data in an anonymous volume, which a new `up` doesn't reuse).
+
+```shell
+make upd
+```
+
+- `make upd` writes a fresh `.env` from `env.example` and `.secrets`, then starts the stack in the background.
+
+When you're done, remove the line from `.secrets` and run `make down` and `make upd` again. These checks test this plan's features, not the CSRF check; plan 17's D2 checks cover that, and show how a client follows the token contract.
+
 Since this plan, `docs/plans/4-transactional-outbox.md` changed how a background handler reaches Celery. The web process now writes an `event_outbox` row, and the worker's drain loop publishes it to Celery every `CELERY_DRAIN_OUTBOX_INTERVAL_SECONDS` (3s by default). So the welcome email shows up in the worker logs a few seconds after sign-up, not instantly. The outbox itself is checked in that plan's own Human checks. These checks only read the row's `id`, because the drain loop reuses it as the Celery task id.
 
 **Setup**

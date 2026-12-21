@@ -26,6 +26,9 @@ from tests.base.unit.core.commands.api_keys.factories import FakeTransactionMana
 from tests.base.unit.core.common.authorization.factories import create_current_user_service
 from tests.base.unit.core.common.services.factories import create_super_user, create_user
 
+# An admin editing someone's profile (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D1.AD.J2.A4")
+
 # UpdateUserProfile (docs/plans/10-profile-editing.md, Step 4): a platform
 # admin edits another user's username, email, phone number and description.
 # It mirrors the original author's SetUserPassword: CanManageRole (target role

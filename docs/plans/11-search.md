@@ -185,9 +185,31 @@ Test file(s) before production file(s) per step, per this project's TDD conventi
 
 ## Human checks
 
+**Since plan 17 (Step 2c), every POST, PUT, PATCH and DELETE outside `/public` needs a CSRF token, logging in included.** These checks were drafted before that and send none. When this plan is built, its checks are rewritten to follow the token contract (plan 17's D2 checks show how). Until then, to run a draft check as written, switch the CSRF check off for the session (`docs/plans/17-security.md`, Decision 55). Add this line at the end of `.secrets`:
+
+```
+CSRF_ENABLED=false
+```
+
+Then stop the stack, and start it again with the new setting:
+
+```shell
+make down
+```
+
+- `make down` stops and removes the stack's containers. The next `make upd` starts a fresh database, filled again by the seed script when `SEED_DB_WITH_TEST_DATA=true` (Postgres keeps its data in an anonymous volume, which a new `up` doesn't reuse).
+
+```shell
+make upd
+```
+
+- `make upd` writes a fresh `.env` from `env.example` and `.secrets`, then starts the stack in the background.
+
+When you're done, remove the line from `.secrets` and run `make down` and `make upd` again.
+
 (planned -- to run once this plan is implemented; commands follow the routes this plan defines)
 
-Simple checks a human runs by hand against the seeded data (`agents.md` 1.3). The users, passwords and organizations are the ones listed in `docs/plans/9-organizations.md`'s "Human checks" section and `scripts/seed_db.py`. Note that seeded usernames use hyphens (`tony-stark`, `peter-parker`), which is exactly what Step 2's tokenization spike has to handle.
+Simple checks a human runs by hand against the seeded data (`AGENTS.md` 1.3). The users, passwords and organizations are the ones listed in `docs/plans/9-organizations.md`'s "Human checks" section and `scripts/seed_db.py`. Note that seeded usernames use hyphens (`tony-stark`, `peter-parker`), which is exactly what Step 2's tokenization spike has to handle.
 
 Two details the plan leaves open, so check the result against the rule rather than an exact value:
 - **The name of the results list.** The plan says `{items, total, limit, offset}`, "the shape every other list endpoint already uses", but the existing list endpoints name that key after the resource (`users` in `ListUsersQm`, `organizations` in `ListMyOrganizationsQm`). The checks say "the results"; read whichever key the implementation picks.

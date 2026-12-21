@@ -18,6 +18,9 @@ from app.base.outbound.adapters.api_key_identity_provider import (
     ApiKeyIdentityProvider,
 )
 
+# Calling the API with a key (docs/plans/user-stories/account-user-stories.md).
+pytestmark = pytest.mark.story("USR.D3.IN.J1.A3")
+
 _DEFAULT_CREATED_AT = datetime(2026, 1, 1, tzinfo=UTC)
 _FIXED_HASH = ApiKeyHash("fixed-hash-for-tests")
 

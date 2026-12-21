@@ -9,7 +9,8 @@ case "$1" in
         if [ "${ENVIRONMENT:-development}" != "production" ] && [ "${SEED_DB_WITH_TEST_DATA:-false}" = "true" ]; then
             python scripts/seed_db.py
         fi
-        exec uvicorn app.base.main.run_public_api:make_app_with_public_api --factory --host 0.0.0.0 --port "$PORT" --reload
+        # --no-proxy-headers: the app decides which proxies to believe (APP_TRUSTED_PROXIES), so uvicorn's own copy is off (docs/plans/17-security.md, Decision 19)
+        exec uvicorn app.base.main.run_public_api:make_app_with_public_api --factory --host 0.0.0.0 --port "$PORT" --reload --no-proxy-headers
         ;;
     worker)
         # No separate `beat` command: the worker process starts its own

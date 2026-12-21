@@ -1,4 +1,5 @@
 import httpx2
+import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.core.common.entities.user import User
@@ -12,6 +13,10 @@ from tests.base.integration.with_infra.factories import create_raw_password, cre
 # a logged-in user edits their own username, email, phone number and
 # description, through UpdateOwnProfile. Every refusal re-reads the user and
 # checks nothing changed, not just the status code.
+# Editing my own profile (docs/plans/user-stories/account-user-stories.md), which is also how a user
+# corrects their personal information under POPIA s24 (SEC.D5.US.J1.A2,
+# docs/plans/user-stories/17-security-user-stories.md; docs/plans/17-security.md, Step 5c).
+pytestmark = [pytest.mark.story("USR.D2.US.J3.A2"), pytest.mark.story("SEC.D5.US.J1.A2")]
 
 
 async def _log_in(

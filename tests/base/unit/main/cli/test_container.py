@@ -4,6 +4,9 @@ import pytest
 
 from app.base.main.cli import container
 
+# The CLI's container (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D3.AD.J4.A1")
+
 
 @pytest.fixture(autouse=True)
 def _reset_container() -> Iterator[None]:

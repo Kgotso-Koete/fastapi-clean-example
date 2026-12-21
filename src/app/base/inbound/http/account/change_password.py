@@ -15,6 +15,7 @@ from app.base.inbound.http.errors.rules import HTTP_503_SERVICE_UNAVAILABLE_RULE
 from app.base.outbound.adapters.exceptions import PasswordHasherBusyError
 from app.base.outbound.auth_ctx.exceptions import AuthenticationChangeError, AuthenticationError, ReAuthenticationError
 from app.base.outbound.auth_ctx.handlers.change_password import ChangePassword, ChangePasswordRequest
+from app.base.outbound.auth_ctx.handlers.notifying_change_password import NotifyingChangePassword
 from app.base.outbound.exceptions import StorageError
 
 
@@ -62,7 +63,9 @@ def make_change_password_router(*, cookie_name: str) -> APIRouter:
     @inject
     async def change_password(
         request_schema: Annotated[ChangePasswordRequestSchema, Body(openapi_examples=CHANGE_PASSWORD_EXAMPLES)],
-        handler: FromDishka[ChangePassword],
+        # The original ChangePassword, then "your password was changed" to the owner
+        # (docs/plans/17-security.md, Step 4h; Decision 71).
+        handler: FromDishka[NotifyingChangePassword],
     ) -> None:
         request = ChangePasswordRequest(
             current_password=request_schema.current_password,

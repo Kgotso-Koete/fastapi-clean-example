@@ -97,6 +97,8 @@ nav:
       - Multi-Stage Docker Build: content/docker-deployment/multi-stage-build.md
       - Container Orchestration & Profiles: content/docker-deployment/container-orchestration.md
       - Production Deployment: content/docker-deployment/production-deployment.md
+  - Security and Privacy:
+      - "Privacy: Outside Services, Retention and a Breach Runbook": content/security/privacy-operator-duties.md
   - Use Case Examples:
       - Adding a New Use Case (Command): content/use-case-examples/adding-a-use-case.md
       - Adding a New REST Endpoint: content/use-case-examples/adding-a-rest-endpoint.md

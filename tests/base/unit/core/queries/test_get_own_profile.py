@@ -6,6 +6,9 @@ from app.base.core.queries.models.user import UserQm
 from tests.base.unit.core.common.authorization.factories import create_current_user_service
 from tests.base.unit.core.common.services.factories import create_super_user, create_user
 
+# Seeing my own profile (docs/plans/user-stories/account-user-stories.md).
+pytestmark = pytest.mark.story("USR.D2.US.J3.A1")
+
 
 def _expected_qm(user: object) -> UserQm:
     return UserQm(

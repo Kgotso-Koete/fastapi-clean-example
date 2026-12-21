@@ -1,4 +1,5 @@
 import httpx2
+import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +15,9 @@ from tests.base.integration.with_infra.factories import (
     create_raw_username,
     create_user_with_password,
 )
+
+# Logging in (docs/plans/user-stories/account-user-stories.md).
+pytestmark = pytest.mark.story("USR.D1.US.J2.A1")
 
 
 async def _count_auth_sessions(session: AsyncSession) -> int:

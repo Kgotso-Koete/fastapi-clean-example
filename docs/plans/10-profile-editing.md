@@ -27,10 +27,10 @@ One small, complete vertical slice that nearly every application needs: a user e
 
 ## Decisions
 
-1. **The description is a nullable column on `users`, held by `User`** (decided by the human maintainer, 2026-10-09, replacing the earlier separate `UserProfile` table: "Its really not worth creating a new table just for 1 field... this is my call, I made the trade off"). A conscious exception to the additive rule (`agents.md` 3.1) for the original author's `User` (`core/common/entities/user.py`), kept to the smallest change: one added constructor argument, `description: Description | None = None`, whose default leaves every existing caller (`UserService.create_user`, the test factories, the seed script) unchanged; one nullable `Text` column; a migration that only adds that column, with no backfill. The trade-off accepted: a later profile-only field (plan 12's image gallery) is decided on its own merits then.
+1. **The description is a nullable column on `users`, held by `User`** (decided by the human maintainer, 2026-10-09, replacing the earlier separate `UserProfile` table: "Its really not worth creating a new table just for 1 field... this is my call, I made the trade off"). A conscious exception to the additive rule (`AGENTS.md` 3.1) for the original author's `User` (`core/common/entities/user.py`), kept to the smallest change: one added constructor argument, `description: Description | None = None`, whose default leaves every existing caller (`UserService.create_user`, the test factories, the seed script) unchanged; one nullable `Text` column; a migration that only adds that column, with no backfill. The trade-off accepted: a later profile-only field (plan 12's image gallery) is decided on its own merits then.
 2. **Changing email needs the current password** (decided earlier: option a), until email verification exists; then it becomes "verify the new address before switching". Email is a login identifier, and without this anyone holding a stolen session could move the account to an address they control. The admin path doesn't need the target's password: the role hierarchy authorizes it.
 3. **Clearing a description: `null` clears it** (decided 2026-10-07). In a `PATCH`, `{"description": null}` clears it, a left-out field stays unchanged, and blank text is refused (`400`), as for organizations. One way to say "none", and the `Description` value object's rules stay the same everywhere.
-4. **Descriptions are shown through the original author's `UserQm`** (decided 2026-10-07). `UserQm` gains `description: str | None`; `GetOwnProfile` and `ListUsers` fill it. This touches the original author's read model, one query and one adapter, flagged as such (`agents.md` 3.1):
+4. **Descriptions are shown through the original author's `UserQm`** (decided 2026-10-07). `UserQm` gains `description: str | None`; `GetOwnProfile` and `ListUsers` fill it. This touches the original author's read model, one query and one adapter, flagged as such (`AGENTS.md` 3.1):
    - `UserQm`: one added field.
    - **No default on it, and `LogIn` and `SignUp` fill it too** (2026-10-12). Step 3 gave the field a `None` default to keep existing `UserQm(...)` calls working until Step 5. Step 5 updated the read side but missed the original author's `LogIn` and `SignUp`, which also build a `UserQm`, and the default hid that from mypy: login answered `"description": null` for a user who had one. Human check 3's read-back caught it. Now `LogIn` passes the stored description, `SignUp` passes `None` (a new account has none), and the default is gone, so mypy rejects any `UserQm(...)` that leaves the field out. Pinned by `test_returns_200_with_the_users_description` in `tests/integration/with_infra/account/test_log_in.py`.
    - `GetOwnProfile`: one added line, `description=` from the `User` it already loads; no new dependency. It is bound in both `CoreProvider` and `PublicApiProvider`, so the public API's profile shows the description too, read-only; `tests/integration/with_infra/api_keys/test_get_profile.py` keeps the two JSON responses identical.
@@ -52,7 +52,7 @@ One small, complete vertical slice that nearly every application needs: a user e
   - **The recipe**, from the original author's upstream commit 5d68d52 (`src/app/outbound/persistence_sqla/mappings/composite/utc_datetime.py` and `registry.py`), which is SQLAlchemy maintainer Mike Bayer's documented approach for 2.0 (https://groups.google.com/g/sqlalchemy/c/nHz9z_P15qg/m/HWk8g8gGCAAJ):
     - `composite()` is given a **factory function** instead of the class: `nullable_description(value) -> Description | None`, which returns `None` for `NULL`, so loading is safe.
     - Given a function, SQLAlchemy can no longer read the value back out of a `Description` when saving, so a `patch()` attaches `__composite_values__` (returning `(self.value,)`) to `Description` at mapping time. `registry.py`'s `patch_composite()` runs every such patch.
-    - Ported as written (`agents.md` 5.1), into `outbound/persistence_sqla/mappings/composite/`: `registry.py` with upstream's docstring, and `description.py`, the same shape as upstream's `utc_datetime.py`. Upstream's `utc_datetime.py` itself isn't taken: nothing here needs a nullable `UtcDatetime` composite yet.
+    - Ported as written (`AGENTS.md` 5.1), into `outbound/persistence_sqla/mappings/composite/`: `registry.py` with upstream's docstring, and `description.py`, the same shape as upstream's `utc_datetime.py`. Upstream's `utc_datetime.py` itself isn't taken: nothing here needs a nullable `UtcDatetime` composite yet.
     - The mapping: `"description": composite(nullable_description, users_table.c.description)`, over a plain nullable `Text` column, so Alembic writes an ordinary migration.
   - **Accepted costs:** the patch changes a `core` class at runtime from `outbound`, which import-linter and mypy can't see; and it must have run before any save. To make forgetting it impossible, `patch_composite()` runs where the mappings are set up (`map_tables()`), unless upstream calls it elsewhere, which is checked before GREEN and matched.
   - The four older nullable properties are converted later, in their own small plan (roadmap item); this plan doesn't touch them.
@@ -85,7 +85,7 @@ Both answer `200` with the updated profile. Errors, as the existing routers map 
 
 ### Why not the public API
 
-An API key is a narrow, per-user programmatic credential (`agents.md` 3.5). Letting a leaked key change the account's email or username, its login identifiers, would hand over the account itself. Reading the description through the public API's existing profile route is fine (decision 4); writing stays private.
+An API key is a narrow, per-user programmatic credential (`AGENTS.md` 3.5). Letting a leaked key change the account's email or username, its login identifiers, would hand over the account itself. Reading the description through the public API's existing profile route is fine (decision 4); writing stays private.
 
 ### Deliberately out of scope
 
@@ -105,16 +105,16 @@ The `Omitted` sentinel this plan relies on is built first, in `docs/plans/15-ups
    - **Step 4 done (2026-10-12):** `core/commands/update_user_profile.py` (the original author's `SetUserPassword` shape, returning its own `UpdateUserProfileResponse` since core commands may not import `UserQm`); 13 unit tests. `make check` 548 passed.
 5. **Read side:** extend `tests/unit/core/queries/test_get_own_profile.py` and the `SqlaUserReader` integration test to expect `description`, then `UserQm`, `GetOwnProfile` and `SqlaUserReader` (flagged, decision 4).
    - **Step 5 done (2026-10-12):** `GetOwnProfile` and `SqlaUserReader` fill `UserQm.description` (the routes already returned `UserQm`, so no route change); one unit and two integration tests. `make check` 549 passed; `make test-docker` passed with the stairway.
-6. **The routes:** `tests/integration/with_infra/account/test_update_own_profile.py` and `tests/integration/with_infra/users/test_update_user_profile.py` (status codes, state after refusal), then the two routes, their router registrations, and the DI bindings, appended (`agents.md` 3.1): `UpdateOwnProfile` in `AuthProvider` beside `ChangePassword`, `UpdateUserProfile` in `CoreProvider`.
+6. **The routes:** `tests/integration/with_infra/account/test_update_own_profile.py` and `tests/integration/with_infra/users/test_update_user_profile.py` (status codes, state after refusal), then the two routes, their router registrations, and the DI bindings, appended (`AGENTS.md` 3.1): `UpdateOwnProfile` in `AuthProvider` beside `ChangePassword`, `UpdateUserProfile` in `CoreProvider`.
    - **State after every refusal, not just the status** (the rule plan 15, Step 5, item 6 applied everywhere): after each `400`, `403`, `404` and `409`, the test re-reads the user and asserts nothing changed, including the other fields sent in the same request.
    - **A Swagger example on each route** (plan 15, Step 5, item 10): `tests/sanity/inbound/http/` fails `make check` for a JSON body with no example, so each route file declares an `<ROUTE>_EXAMPLES` constant passed as `Body(openapi_examples=...)`, with values that pass core's rules. Each route gets one example with every field (so the "complete example" check passes), plus `"clear_description": {"description": null}`, so Swagger shows that `null` clears. Own-profile examples are written for the seeded `peter-parker`; the admin route's for a USER that `miles-morales` (ADMIN) manages.
    - **The request model** keeps pydantic's `MISSING` default for left-out fields, turned into `OMITTED` by `omit_if_missing()` before the core request is built. Before writing it, confirm the generated schema still lets the sanity checker validate the examples (a field with a `MISSING` default may render differently from a plain `str | None`).
    - **One change to the original author's `omit_if_missing()`** (decided by the human maintainer, 2026-10-12): its parameter was `value: T`, which kept `MISSING` inside `T`, so mypy rejected every real call (a `str | MISSING` field can't become the core request's `str | Omitted`); upstream never called it outside a test, so it never surfaced there. It's now `value: T | MISSING`, which lets mypy solve `T` without `MISSING`; the body and behavior are unchanged, and upstream's two tests still pass. Rejected: a `# type: ignore` on each of the 8 calls (switches off checking exactly where the PATCH meaning matters), or dropping `MISSING` for pydantic's `model_fields_set` (leaves upstream's bridge unused).
    - **Step 6 done (2026-10-12):** the two routes, their router lines and DI bindings; 16 integration tests (9 own-profile, 7 admin). The `MISSING` defaults passed the Swagger example checks. `make check` 549 passed; `make test-docker` 842 passed, with the stairway.
-7. **Seed data** (`scripts/seed_db.py`, no tests, `agents.md` 2.1): fixed ids for the seeded users (`e0000000-0000-4000-8000-0000000000NN`, where `NN` is the last two digits of the user's seeded phone number), and descriptions for `tony-stark` and `natasha-romanoff` only, so both states can be shown.
+7. **Seed data** (`scripts/seed_db.py`, no tests, `AGENTS.md` 2.1): fixed ids for the seeded users (`e0000000-0000-4000-8000-0000000000NN`, where `NN` is the last two digits of the user's seeded phone number), and descriptions for `tony-stark` and `natasha-romanoff` only, so both states can be shown.
    - **Step 7 done (2026-10-12):** the id is built from the phone number in `_seed_one`, so the 15 `SeedUser(...)` lines are unchanged; the description is set after creation, like the super-admin role, so `UserService` is untouched.
-8. **Docs and release:** the human checks below, wiki pages for the new use cases and the `users.description` column, `README.md` and roadmap sync, and a `CHANGELOG.md` entry (`agents.md` 1.4).
-   - **Step 8 done (2026-10-12), 0.19.0:** every human check passed, run by the human maintainer. They caught the login answering `"description": null` (fixed test-first, decision 4) thanks to `agents.md` 1.3's rule that a check that changes data ends by reading it back (three checks lacked that read-back and got it), and added one rule there: commands show whole objects, never a few picked fields. `make check` 549 passed; `make test-docker` passed with the stairway.
+8. **Docs and release:** the human checks below, wiki pages for the new use cases and the `users.description` column, `README.md` and roadmap sync, and a `CHANGELOG.md` entry (`AGENTS.md` 1.4).
+   - **Step 8 done (2026-10-12), 0.19.0:** every human check passed, run by the human maintainer. They caught the login answering `"description": null` (fixed test-first, decision 4) thanks to `AGENTS.md` 1.3's rule that a check that changes data ends by reading it back (three checks lacked that read-back and got it), and added one rule there: commands show whole objects, never a few picked fields. `make check` 549 passed; `make test-docker` passed with the stairway.
 
 ## File summary
 
@@ -132,13 +132,35 @@ The `Omitted` sentinel this plan relies on is built first, in `docs/plans/15-ups
 
 ## Verification plan
 
-- `make check` at every GREEN; `make test-docker` after every persistence or route step (`agents.md` 1.3).
+- `make check` at every GREEN; `make test-docker` after every persistence or route step (`AGENTS.md` 1.3).
 - Architecture: `lint-imports` keeps `core.common` free of commands and queries, and `core` free of `outbound`; `mypy --strict`.
 - The human checks below, against the seeded data.
 
 ## Human checks
 
-Simple checks a human runs by hand against the seeded data (`agents.md` 1.3). Every command's output is human-readable: JSON goes through `python3 -m json.tool`, and a command that shows its status code prints the code first, on its own line (`-w '%{stderr}%{http_code}\n'`), then the JSON.
+**Since plan 17 (Step 2c), every POST, PUT, PATCH and DELETE outside `/public` needs a CSRF token, logging in included.** These checks were written before that and send none, so to run them as written, switch the CSRF check off for the session (`docs/plans/17-security.md`, Decision 55). Add this line at the end of `.secrets`:
+
+```
+CSRF_ENABLED=false
+```
+
+Then stop the stack, and start it again with the new setting:
+
+```shell
+make down
+```
+
+- `make down` stops and removes the stack's containers. The next `make upd` starts a fresh database, filled again by the seed script when `SEED_DB_WITH_TEST_DATA=true` (Postgres keeps its data in an anonymous volume, which a new `up` doesn't reuse).
+
+```shell
+make upd
+```
+
+- `make upd` writes a fresh `.env` from `env.example` and `.secrets`, then starts the stack in the background.
+
+When you're done, remove the line from `.secrets` and run `make down` and `make upd` again. These checks test this plan's features, not the CSRF check; plan 17's D2 checks cover that, and show how a client follows the token contract.
+
+Simple checks a human runs by hand against the seeded data (`AGENTS.md` 1.3). Every command's output is human-readable: JSON goes through `python3 -m json.tool`, and a command that shows its status code prints the code first, on its own line (`-w '%{stderr}%{http_code}\n'`), then the JSON.
 
 ### Setup
 

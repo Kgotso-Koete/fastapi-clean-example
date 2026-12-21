@@ -8,7 +8,8 @@ from app.modules.organizations.core.common.entities.organization_membership impo
 
 # The user story these tests prove (docs/plans/user-stories/9-organizations-user-stories.md),
 # counted per story by tests/conftest.py.
-pytestmark = pytest.mark.story("ORG.D1.US.J2.A1")
+# Also SEC.D6.AT.J1.A1, the attacker's side of the same promise (docs/plans/17-security.md, Step 6f).
+pytestmark = [pytest.mark.story("ORG.D1.US.J2.A1"), pytest.mark.story("SEC.D6.AT.J1.A1")]
 
 # Unlike the platform-level ROLE_HIERARCHY (where an ADMIN cannot manage
 # another ADMIN), every organization role satisfies its OWN level too: the

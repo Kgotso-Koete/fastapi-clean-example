@@ -14,6 +14,9 @@ from tests.base.integration.with_infra.factories import (
     create_user,
 )
 
+# An admin creating an account, from the CLI (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D1.AD.J1.A1")
+
 
 def _create_user_args(*, username: str, role: str = "user") -> list[str]:
     return [

@@ -19,4 +19,9 @@ class AuthSession:
 
     id_: SessionId
     user_id: UserId
+    # When the user logged in, set once and never changed: the session ends SESSION_ABSOLUTE_TTL_MIN
+    # after it, however often it's used (docs/plans/17-security.md, Step 2b; Decision 53).
+    created_at: UtcDatetime
+    # When the session ends if nobody uses it (the idle limit, SESSION_TTL_MIN); each use near the
+    # end pushes it forward, never past the absolute deadline.
     expiration: UtcDatetime

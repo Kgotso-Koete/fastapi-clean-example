@@ -42,6 +42,9 @@ def _build_api_key(
     )
 
 
+# The list_by_user tests serve listing my keys, and the get_usage_stats_by_id tests
+# seeing a key's usage (docs/plans/user-stories/account-user-stories.md).
+@pytest.mark.story("USR.D3.IN.J1.A4")
 @pytest.mark.asyncio
 async def test_list_by_user_returns_only_that_users_keys(
     it_session: AsyncSession,
@@ -60,6 +63,7 @@ async def test_list_by_user_returns_only_that_users_keys(
     assert [k["key_prefix"] for k in result["api_keys"]] == ["ak_a1"]
 
 
+@pytest.mark.story("USR.D3.IN.J1.A4")
 @pytest.mark.asyncio
 async def test_list_by_user_paginates_and_reports_total(
     it_session: AsyncSession,
@@ -87,6 +91,7 @@ async def test_list_by_user_paginates_and_reports_total(
     assert [k["key_prefix"] for k in page_2["api_keys"]] == ["ak_k3"]
 
 
+@pytest.mark.story("USR.D3.IN.J1.A4")
 @pytest.mark.asyncio
 async def test_list_by_user_sorts_descending_when_requested(
     it_session: AsyncSession,
@@ -108,6 +113,7 @@ async def test_list_by_user_sorts_descending_when_requested(
     assert [k["key_prefix"] for k in result["api_keys"]] == ["ak_newest", "ak_oldest"]
 
 
+@pytest.mark.story("USR.D3.IN.J1.A4")
 @pytest.mark.asyncio
 async def test_list_by_user_returns_empty_with_correct_total_for_a_user_with_no_keys(
     it_session: AsyncSession,
@@ -121,6 +127,7 @@ async def test_list_by_user_returns_empty_with_correct_total_for_a_user_with_no_
     assert result == {"api_keys": [], "total": 0, "limit": 50, "offset": 0}
 
 
+@pytest.mark.story("USR.D3.IN.J1.A5")
 @pytest.mark.asyncio
 async def test_get_usage_stats_by_id_returns_the_right_stats(
     it_session: AsyncSession,
@@ -144,6 +151,7 @@ async def test_get_usage_stats_by_id_returns_the_right_stats(
     assert stats["last_used_at"] is not None
 
 
+@pytest.mark.story("USR.D3.IN.J1.A5")
 @pytest.mark.asyncio
 async def test_get_usage_stats_by_id_returns_none_for_an_unknown_id(it_session: AsyncSession) -> None:
     sut = SqlaApiKeyReader(it_session)
@@ -153,6 +161,7 @@ async def test_get_usage_stats_by_id_returns_none_for_an_unknown_id(it_session: 
     assert stats is None
 
 
+@pytest.mark.story("USR.D3.IN.J1.A5")
 @pytest.mark.asyncio
 async def test_get_usage_stats_by_id_is_not_scoped_by_owner(
     it_session: AsyncSession,

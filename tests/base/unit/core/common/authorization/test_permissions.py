@@ -15,6 +15,9 @@ from app.base.core.common.factories.id_factory import create_user_id
 from tests.base.unit.core.common.authorization.factories import make_admin, make_super_admin, make_user
 from tests.base.unit.core.common.services.factories import create_user
 
+# Each role manages only the roles below it (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D2.AD.J3.A3")
+
 
 def test_can_manage_self() -> None:
     subject = create_user(user_id=create_user_id())

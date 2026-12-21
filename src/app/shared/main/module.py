@@ -17,6 +17,7 @@ from dishka import Provider
 from fastapi import APIRouter
 
 from app.base.core.common.events.domain_event import DomainEvent
+from app.base.core.common.ports.account_deletion_participant import AccountDeletionParticipant
 from app.base.core.common.ports.event_handler import EventHandler
 from app.shared.main.ioc.providers import SharedEmailProvider
 
@@ -45,6 +46,10 @@ TABLE_MAPPINGS: tuple[Callable[[], None], ...] = ()
 
 # Its development-data seed functions: none. shared stores nothing of its own.
 SEEDS: tuple[Callable[..., Awaitable[None]], ...] = ()
+
+# Its parts in deleting an account (docs/plans/17-security.md, Step 5d): none. shared stores
+# nothing of its own.
+ACCOUNT_DELETION_PARTICIPANTS: tuple[type[AccountDeletionParticipant], ...] = ()
 
 
 # Its private routers: none. shared serves no routes. The registry asks every

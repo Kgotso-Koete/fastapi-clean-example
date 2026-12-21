@@ -5,6 +5,10 @@ from app.base.core.common.value_objects.email import Email
 from app.base.core.common.value_objects.identifier import resolve_username_or_email
 from app.base.core.common.value_objects.username import Username
 
+# A username or an email address identifies the account when logging in and when
+# getting an API key (docs/plans/user-stories/account-user-stories.md).
+pytestmark = [pytest.mark.story("USR.D1.US.J2.A1"), pytest.mark.story("USR.D3.IN.J1.A2")]
+
 
 def test_resolves_a_valid_email_string_to_an_email() -> None:
     resolved = resolve_username_or_email("user@example.com")

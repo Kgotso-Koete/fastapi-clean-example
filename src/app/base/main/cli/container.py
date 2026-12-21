@@ -7,12 +7,16 @@ from app.base.main.config.loader import (
     load_email_settings,
     load_password_hasher_settings,
     load_postgres_settings,
+    load_rate_limit_settings,
+    load_redis_settings,
     load_sqla_settings,
 )
 from app.base.main.config.settings import (
     CelerySettings,
     PasswordHasherSettings,
     PostgresSettings,
+    RateLimitSettings,
+    RedisSettings,
     SqlaSettings,
 )
 from app.shared.main.config.settings import EmailSettings
@@ -37,6 +41,11 @@ def build_cli_container(username: str, password: str) -> AsyncContainer:
             PasswordHasherSettings: load_password_hasher_settings(),
             EmailSettings: load_email_settings(),
             CelerySettings: load_celery_settings(),
+            # The CLI login's limit per username (docs/plans/17-security.md, Step 1e).
+            RateLimitSettings: load_rate_limit_settings(),
+            # Where the Redis store connects when RATE_LIMIT_STORE=redis (Step 1k; Decision 50),
+            # so the CLI login counts in the same store as the web app's.
+            RedisSettings: load_redis_settings(),
         },
     )
     return _container

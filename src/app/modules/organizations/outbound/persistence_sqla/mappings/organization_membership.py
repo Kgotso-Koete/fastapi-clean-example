@@ -36,7 +36,14 @@ organization_memberships_table = Table(
     ),
     # No ondelete: the inviter's own deletion must not wipe out memberships
     # they happened to send.
-    Column("invited_by_user_id", UUID(as_uuid=True), ForeignKey("users.id"), nullable=False),
+    # SET NULL since docs/plans/17-security.md, Step 5a (SEC.D5.US.J1.A3): the memberships still
+    # stay, and only the deleted inviter's id is cleared, so an account can be deleted at all.
+    Column(
+        "invited_by_user_id",
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    ),
     Column("created_at", DateTime(timezone=True), nullable=False),
     # NULL = a still-pending invitation; set = an active membership.
     Column("accepted_at", DateTime(timezone=True), nullable=True),

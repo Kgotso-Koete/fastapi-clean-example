@@ -28,6 +28,9 @@ class AuthService:
         session = AuthSession(
             id_=create_session_id(),
             user_id=user_id,
+            # The login's moment: the session ends SESSION_ABSOLUTE_TTL_MIN after it, however often
+            # it's used (docs/plans/17-security.md, Step 2b; SEC.D2.AT.J1.A6).
+            created_at=self._session_timer.now,
             expiration=self._session_timer.expiration_from_now,
         )
         self._session_tx_storage.add(session)
@@ -48,7 +51,8 @@ class AuthService:
             raise AuthenticationError
 
         if self._session_timer.needs_refresh(session):
-            session.expiration = self._session_timer.expiration_from_now
+            # Never past the session's absolute deadline (docs/plans/17-security.md, Step 2b).
+            session.expiration = self._session_timer.refreshed_expiration(session)
             await self._session_tx_storage.update(session)
             await self._transaction_manager.commit()
             token = self._jwt_processor.encode(session)

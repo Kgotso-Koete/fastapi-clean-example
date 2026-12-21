@@ -7,6 +7,7 @@ from app.base.inbound.http.auth_cookie_middleware import AuthCookieMiddleware
 from app.base.inbound.http.errors.alerting import AlertCooldown
 from app.base.inbound.http.errors.exception_middleware import GlobalExceptionMiddleware
 from app.base.main.config.logging_ import DATEFMT, FMT, HumanReadableFormatter, JsonFormatter, LoggingLevel
+from app.base.main.config.session_cookie import session_cookie_name
 from app.base.main.config.settings import AlertSettings, CookieSettings
 
 logger = logging.getLogger(__name__)
@@ -30,7 +31,8 @@ def setup_logging(*, level: LoggingLevel = LoggingLevel.INFO, log_format: str = 
 def setup_middlewares(app: FastAPI, cookie_settings: CookieSettings) -> None:
     app.add_middleware(
         AuthCookieMiddleware,
-        cookie_name=cookie_settings.NAME,
+        # `__Host-` in front when the cookie is Secure (docs/plans/17-security.md, Decision 52).
+        cookie_name=session_cookie_name(cookie_settings),
         cookie_path=cookie_settings.PATH,
         cookie_httponly=cookie_settings.HTTPONLY,
         cookie_secure=cookie_settings.SECURE,

@@ -91,6 +91,7 @@ async def test_an_admin_or_member_gets_403_and_the_organization_survives(
 
 
 @pytest.mark.story("ORG.D1.US.J2.A1")
+@pytest.mark.story("SEC.D6.AT.J1.A1")
 async def test_an_outsider_gets_404(
     it_client: httpx2.AsyncClient,
     it_session: AsyncSession,

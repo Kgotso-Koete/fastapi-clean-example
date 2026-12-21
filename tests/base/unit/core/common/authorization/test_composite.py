@@ -1,5 +1,10 @@
+import pytest
+
 from app.base.core.common.authorization.composite import AnyOf
 from tests.base.unit.core.common.authorization.permission_stubs import AlwaysAllow, AlwaysDeny, DummyContext
+
+# Combining the admin actions' permissions (docs/plans/user-stories/admin-user-stories.md).
+pytestmark = pytest.mark.story("ADM.D2.AD.J3.A3")
 
 
 def test_any_of_allows_if_at_least_one_allows() -> None:

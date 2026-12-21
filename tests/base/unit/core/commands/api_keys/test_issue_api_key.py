@@ -4,7 +4,9 @@ import pytest
 
 from app.base.core.commands.api_key_exceptions import ApiKeyLimitExceededError, InvalidApiKeyCredentialsError
 from app.base.core.commands.issue_api_key import IssueApiKey, IssueApiKeyRequest
+from app.base.core.common.entities.user import User
 from app.base.core.common.exceptions import BusinessTypeError
+from app.base.core.common.ports.password_hasher import PasswordHasher
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
 from tests.base.unit.core.commands.api_keys.factories import (
     FakeApiKeyHasher,
@@ -14,7 +16,10 @@ from tests.base.unit.core.commands.api_keys.factories import (
     FakeUtcTimer,
 )
 from tests.base.unit.core.common.services.factories import create_raw_password, create_user, create_user_service
-from tests.base.unit.core.common.services.stubs import StubPasswordHasher
+from tests.base.unit.core.common.services.stubs import CountingPasswordHasher, StubPasswordHasher
+
+# Getting an API key (docs/plans/user-stories/account-user-stories.md).
+pytestmark = pytest.mark.story("USR.D3.IN.J1.A2")
 
 _NOW = UtcDatetime(datetime(2026, 6, 1, tzinfo=UTC))
 # Comfortably above every existing test's key count -- these tests aren't
@@ -124,7 +129,9 @@ async def test_unknown_username_and_wrong_password_raise_the_same_message() -> N
             api_key_repository=FakeApiKeyRepository(),
             transaction_manager=FakeTransactionManager(),
             max_keys_per_user=_MAX_KEYS_PER_USER,
-        ).execute(_make_request(identifier="does-not-exist", password="irrelevant1"))
+            # A password that meets the rules (docs/plans/17-security.md, Decision 61): one that breaks
+            # them gets the rule's own message, for any username.
+        ).execute(_make_request(identifier="does-not-exist", password="definitely-the-wrong-one1"))
 
     with pytest.raises(InvalidApiKeyCredentialsError) as wrong_password_exc:
         await IssueApiKey(
@@ -248,3 +255,63 @@ async def test_issues_a_key_when_the_user_is_one_below_the_limit() -> None:
     response = await sut.execute(_make_request(identifier=user.username.value, password=raw_password.value.decode()))
 
     assert response["raw_key"].startswith("ak_")
+
+
+# Issuing an API key checks a username or email address and a password, so it's a login in all but
+# name, and gets the login's protections (docs/plans/17-security.md, Decision 61). SEC.D3.AT.J1.A4,
+# an abuse case: an attacker wants to find out which usernames exist, so that they aim their
+# guessing at real accounts. Stopped as in the CLI login (Step 3c): the password rules are checked
+# before the user is looked up, and an unknown account costs the same password work as a wrong
+# password (Decision 60).
+
+
+def _issue_api_key_for(user: User | None, password_hasher: PasswordHasher | None = None) -> IssueApiKey:
+    """IssueApiKey whose user lookup finds `user` (None: no such account)."""
+    return IssueApiKey(
+        user_finder=FakeUserFinder(user),
+        user_service=create_user_service(password_hasher),
+        utc_timer=FakeUtcTimer(_NOW),
+        api_key_hasher=FakeApiKeyHasher(),
+        api_key_repository=FakeApiKeyRepository(),
+        transaction_manager=FakeTransactionManager(),
+        max_keys_per_user=_MAX_KEYS_PER_USER,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.story("SEC.D3.AT.J1.A4")
+async def test_a_rule_breaking_password_gets_the_same_message_whether_or_not_the_account_exists() -> None:
+    # The rules used to be checked only once a user was found, so a short password got the rule's
+    # message for a real username and "Invalid username or password." for an unknown one.
+    user = create_user()
+
+    with pytest.raises(BusinessTypeError) as unknown_account_exc:
+        await _issue_api_key_for(None).execute(_make_request(identifier="does-not-exist", password="short"))
+
+    with pytest.raises(BusinessTypeError) as known_account_exc:
+        await _issue_api_key_for(user).execute(_make_request(identifier=user.username.value, password="short"))
+
+    assert str(unknown_account_exc.value) == str(known_account_exc.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.story("SEC.D3.AT.J1.A4")
+async def test_an_unknown_account_costs_the_same_password_work_as_a_wrong_password() -> None:
+    # bcrypt is slow on purpose, so the password work is what the answer's time is made of: the
+    # same count either way means the two answers take about as long.
+    user = create_user(password_hash=await StubPasswordHasher().hash(create_raw_password()))
+    wrong_password = create_raw_password().value.decode()
+    unknown_account_hasher = CountingPasswordHasher()
+    wrong_password_hasher = CountingPasswordHasher()
+
+    with pytest.raises(InvalidApiKeyCredentialsError):
+        await _issue_api_key_for(None, unknown_account_hasher).execute(
+            _make_request(identifier="does-not-exist", password=wrong_password)
+        )
+
+    with pytest.raises(InvalidApiKeyCredentialsError):
+        await _issue_api_key_for(user, wrong_password_hasher).execute(
+            _make_request(identifier=user.username.value, password=wrong_password)
+        )
+
+    assert unknown_account_hasher.operations == wrong_password_hasher.operations == 1

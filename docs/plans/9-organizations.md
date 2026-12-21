@@ -19,7 +19,7 @@ A single deployment can have both at once (a personal "my saved settings" resour
 
 ### User stories
 
-> **The stories now live in [`user-stories/9-organizations-user-stories.md`](user-stories/9-organizations-user-stories.md)** (feature code `ORG`), the source to read and update. That file was written on 2026-11-15, after this feature was built, and also serves as the template for future stories files (`agents.md`, section 6.1). The table below is kept as this plan's original record.
+> **The stories now live in [`user-stories/9-organizations-user-stories.md`](user-stories/9-organizations-user-stories.md)** (feature code `ORG`), the source to read and update. That file was written on 2026-11-15, after this feature was built, and also serves as the template for future stories files (`AGENTS.md`, section 6.1). The table below is kept as this plan's original record.
 
 | Story | As a | I want | So that | Acceptance criteria |
 |---|---|---|---|---|
@@ -89,7 +89,7 @@ When this is executed, it is its own dedicated implementation plan — a structu
 
 **A deliberate, named exception to this project's standing rule of minimizing changes to the original template author's code.** That rule exists because the original author's code is, right now, at the highest quality and most battle-tested grade it will ever be from this user's own hands — every edit is a chance to introduce a regression into code that currently has none (see the `feature-delete test` and the `CoreProvider`/`WorkerProvider` precedent elsewhere in this repo's own conventions). A modular-monolith restructuring necessarily means moving that original code — `User`, its commands/queries, the existing DI providers — out of today's layer-first folders and into a new per-bounded-context layout. The user has explicitly decided this specific tradeoff is worth making, because the architectural payoff of physical bounded-context separation outweighs the risk of touching already-trusted code. This exception is scoped narrowly and deliberately: **relocation only** — moving files and updating import paths — never an occasion to also rewrite, refactor, or "improve" the original author's internal logic while it's already being touched. If the eventual migration plan finds itself wanting to change more than a file's location and its imports, that is a signal to stop and reconfirm the scope, not to proceed.
 
-**Scope reconfirmed and widened (human maintainer, 2026-10-17).** The restructuring is the only time major changes to the original author's code are allowed. Besides relocation, the hand-written composition (the DI providers, routers and table mappings) may change so the app is built from a registry of modules. The moved code's internal logic is still not rewritten, and new code is test-first. The exact terms are in `agents.md` 3.1; the plan is `docs/plans/16-modular-monolith.md`.
+**Scope reconfirmed and widened (human maintainer, 2026-10-17).** The restructuring is the only time major changes to the original author's code are allowed. Besides relocation, the hand-written composition (the DI providers, routers and table mappings) may change so the app is built from a registry of modules. The moved code's internal logic is still not rewritten, and new code is test-first. The exact terms are in `AGENTS.md` 3.1; the plan is `docs/plans/16-modular-monolith.md`.
 
 ---
 
@@ -450,7 +450,7 @@ Test file(s) before production file(s) per step, per this project's TDD conventi
 **Step 10 -- Dependency, docs, seed data, and roadmap/README checklist sync.**
 - `docs/plans/0-production-readiness-roadmap.md` and `README.md` -- flip the multi-tenancy line from "planned" to done, in the style of this repo's other completed items.
 - Add wiki documentation for the organizations concept, the membership/invite flow, and the two resource-ownership shapes.
-- Extend `scripts/seed_db.py` with example organizations named after superhero teams (e.g. `Avengers`, `X-Men`, `Midnight Suns`), assigning several of the already-seeded `SEED_USERS` superheroes as members across more than one organization each, with a mix of `OWNER`/`ADMIN`/`MEMBER` roles and at least one still-pending (`accepted_at=None`) invitation -- giving the manual verification below ready-made fixture data instead of requiring fresh sign-ups and invitations by hand every time. Seed data is dev fixture data, not something to test-drive itself. **Update:** the organization seed data was moved forward and added alongside Step 6, as soon as the invitation routes existed (`agents.md` 1.3: seed data comes before the human check). It uses fixed ids so the human checks below can be copy-pasted, and Step 10 now only extends it for Steps 7 to 9.
+- Extend `scripts/seed_db.py` with example organizations named after superhero teams (e.g. `Avengers`, `X-Men`, `Midnight Suns`), assigning several of the already-seeded `SEED_USERS` superheroes as members across more than one organization each, with a mix of `OWNER`/`ADMIN`/`MEMBER` roles and at least one still-pending (`accepted_at=None`) invitation -- giving the manual verification below ready-made fixture data instead of requiring fresh sign-ups and invitations by hand every time. Seed data is dev fixture data, not something to test-drive itself. **Update:** the organization seed data was moved forward and added alongside Step 6, as soon as the invitation routes existed (`AGENTS.md` 1.3: seed data comes before the human check). It uses fixed ids so the human checks below can be copy-pasted, and Step 10 now only extends it for Steps 7 to 9.
 
 ### Close-out (Steps 11 to 15)
 
@@ -470,7 +470,7 @@ Added after v0.16.0 shipped, in the human maintainer's order. Each step is test 
 - Test first: the adapter's count excludes a deactivated owner, and through HTTP the active owner is refused (`409`) when the only other owner is deactivated.
 
 **Step 13 -- `UpdateOrganization`: name and description. Done** (moved here from `docs/plans/10-profile-editing.md`, which keeps the user-profile part).
-- A `Description` value object, designed first (`agents.md` 2.2), following plan 10 with two refinements:
+- A `Description` value object, designed first (`AGENTS.md` 2.2), following plan 10 with two refinements:
   - trimmed, then 1 to 1000 characters; never empty (blank input is rejected);
   - tab, newline **and carriage return** allowed (browsers send textarea line breaks as `\r\n`), and every other control character rejected.
 
@@ -535,7 +535,29 @@ Added after v0.16.0 shipped, in the human maintainer's order. Each step is test 
 
 ## Human checks
 
-Simple checks a human runs by hand against the seeded data (`agents.md` 1.3), with copy-pasteable `curl` commands. They run mostly on data `scripts/seed_db.py` creates, and create only a little data by hand. Each step lands here as soon as its routes exist.
+**Since plan 17 (Step 2c), every POST, PUT, PATCH and DELETE outside `/public` needs a CSRF token, logging in included.** These checks were written before that and send none, so to run them as written, switch the CSRF check off for the session (`docs/plans/17-security.md`, Decision 55). Add this line at the end of `.secrets`:
+
+```
+CSRF_ENABLED=false
+```
+
+Then stop the stack, and start it again with the new setting:
+
+```shell
+make down
+```
+
+- `make down` stops and removes the stack's containers. The next `make upd` starts a fresh database, filled again by the seed script when `SEED_DB_WITH_TEST_DATA=true` (Postgres keeps its data in an anonymous volume, which a new `up` doesn't reuse).
+
+```shell
+make upd
+```
+
+- `make upd` writes a fresh `.env` from `env.example` and `.secrets`, then starts the stack in the background.
+
+When you're done, remove the line from `.secrets` and run `make down` and `make upd` again. These checks test this plan's features, not the CSRF check; plan 17's D2 checks cover that, and show how a client follows the token contract.
+
+Simple checks a human runs by hand against the seeded data (`AGENTS.md` 1.3), with copy-pasteable `curl` commands. They run mostly on data `scripts/seed_db.py` creates, and create only a little data by hand. Each step lands here as soon as its routes exist.
 
 **A bug these checks found, now fixed.** Step 6 check 13 (re-inviting over an expired invitation) returned `500`:
 - **Cause:** `AttributeError: 'OrganizationMembership' object has no attribute '_events'`. SQLAlchemy never calls `Entity.__init__` when it loads a row, so an entity read from the database had no `_events` list. Recording a domain event on it failed. Every earlier event had been recorded on a freshly built entity, so nothing hit this before.

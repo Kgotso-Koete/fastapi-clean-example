@@ -27,6 +27,8 @@ from app.base.core.commands.create_user import CreateUser
 from app.base.core.commands.deactivate_user import DeactivateUser
 from app.base.core.commands.grant_admin import GrantAdmin
 from app.base.core.commands.issue_api_key import IssueApiKey
+from app.base.core.commands.notifying_set_user_password import NotifyingSetUserPassword
+from app.base.core.commands.ports.account_eraser import AccountEraser
 from app.base.core.commands.ports.api_key_repository import ApiKeyRepository
 from app.base.core.commands.ports.flusher import Flusher
 from app.base.core.commands.ports.outbox_repository import OutboxRepository
@@ -39,9 +41,13 @@ from app.base.core.commands.set_user_password import SetUserPassword
 from app.base.core.commands.update_user_profile import UpdateUserProfile
 from app.base.core.common.authorization.current_user_service import CurrentUserService
 from app.base.core.common.authorization.ports import AuthzUserFinder
+from app.base.core.common.events.account_deleted import AccountDeletedEvent
 from app.base.core.common.events.domain_event import DomainEvent
+from app.base.core.common.events.password_changed import PasswordChangedEvent
+from app.base.core.common.events.password_reset_requested import PasswordResetRequestedEvent
 from app.base.core.common.events.user_registered import UserRegisteredEvent
 from app.base.core.common.ports.access_revoker import AccessRevoker
+from app.base.core.common.ports.account_deletion_participant import AccountDeletionParticipants
 from app.base.core.common.ports.api_key_hasher import ApiKeyHasher
 from app.base.core.common.ports.email_sender import EmailSender
 from app.base.core.common.ports.event_dispatcher import EventDispatcher
@@ -57,8 +63,9 @@ from app.base.core.queries.list_users import ListUsers
 from app.base.core.queries.ports.api_key_reader import ApiKeyReader
 from app.base.core.queries.ports.user_reader import UserReader
 from app.base.main.cli.access_revoker import CliAccessRevoker
-from app.base.main.cli.identity_provider import CliIdentityProvider, CliPassword, CliUsername
+from app.base.main.cli.identity_provider import CliPassword, CliUsername
 from app.base.main.cli.provider import get_cli_providers
+from app.base.main.cli.rate_limited_identity_provider import RateLimitedCliIdentityProvider
 from app.base.main.config.settings import (
     AlertSettings,
     ApiKeySettings,
@@ -67,7 +74,9 @@ from app.base.main.config.settings import (
     CookieSettings,
     JwtSettings,
     PasswordHasherSettings,
+    PasswordResetSettings,
     PostgresSettings,
+    RateLimitSettings,
     RedisSettings,
     SessionSettings,
     SqlaSettings,
@@ -82,6 +91,7 @@ from app.base.outbound.adapters.auth_session_identity_provider import AuthSessio
 from app.base.outbound.adapters.bcrypt_password_hasher import BcryptPasswordHasher
 from app.base.outbound.adapters.hmac_sha256_api_key_hasher import HmacSha256ApiKeyHasher
 from app.base.outbound.adapters.hybrid_event_dispatcher import HybridEventDispatcher
+from app.base.outbound.adapters.sqla_account_eraser import SqlaAccountEraser
 from app.base.outbound.adapters.sqla_api_key_reader import SqlaApiKeyReader
 from app.base.outbound.adapters.sqla_api_key_repository import SqlaApiKeyRepository
 from app.base.outbound.adapters.sqla_flusher import SqlaFlusher
@@ -93,8 +103,10 @@ from app.base.outbound.adapters.sqla_user_tx_storage import SqlaUserTxStorage
 from app.base.outbound.adapters.system_utc_timer import SystemUtcTimer
 from app.base.outbound.auth_ctx.cookie_manager import CookieManager
 from app.base.outbound.auth_ctx.handlers.change_password import ChangePassword
+from app.base.outbound.auth_ctx.handlers.delete_my_account import DeleteMyAccount
 from app.base.outbound.auth_ctx.handlers.log_in import LogIn
 from app.base.outbound.auth_ctx.handlers.log_out import LogOut
+from app.base.outbound.auth_ctx.handlers.notifying_change_password import NotifyingChangePassword
 from app.base.outbound.auth_ctx.handlers.sign_up import SignUp
 from app.base.outbound.auth_ctx.handlers.update_own_profile import UpdateOwnProfile
 from app.base.outbound.auth_ctx.jwt_processor import JwtProcessor
@@ -103,9 +115,16 @@ from app.base.outbound.auth_ctx.sqla_transaction_manager import AuthSqlaTransact
 from app.base.outbound.auth_ctx.sqla_tx_storage import AuthSessionSqlaTxStorage
 from app.base.outbound.auth_ctx.sqla_user_tx_storage import AuthSqlaUserTxStorage
 from app.base.outbound.auth_ctx.utc_timer import AuthSessionUtcTimer
+from app.modules.notifications.core.common.events.handlers.send_account_deleted_email import (
+    SendAccountDeletedEmail,
+)
 from app.modules.notifications.core.common.events.handlers.send_organization_invitation_email import (
     SendOrganizationInvitationEmail,
 )
+from app.modules.notifications.core.common.events.handlers.send_password_changed_email import (
+    SendPasswordChangedEmail,
+)
+from app.modules.notifications.core.common.events.handlers.send_password_reset_email import SendPasswordResetEmail
 from app.modules.notifications.core.common.events.handlers.send_welcome_email import SendWelcomeEmail
 from app.modules.organizations.core.commands.accept_organization_invitation import AcceptOrganizationInvitation
 from app.modules.organizations.core.commands.change_organization_member_role import ChangeOrganizationMemberRole
@@ -115,17 +134,25 @@ from app.modules.organizations.core.commands.delete_organization import DeleteOr
 from app.modules.organizations.core.commands.invite_organization_member import InviteOrganizationMember
 from app.modules.organizations.core.commands.ports.organization_repository import OrganizationRepository
 from app.modules.organizations.core.commands.remove_organization_member import RemoveOrganizationMember
+from app.modules.organizations.core.commands.request_membership_export_email import RequestMembershipExportEmail
 from app.modules.organizations.core.commands.update_organization import UpdateOrganization
 from app.modules.organizations.core.common.authorization.current_organization_service import CurrentOrganizationService
 from app.modules.organizations.core.common.authorization.organization_ports import MembershipChecker
+from app.modules.organizations.core.common.events.handlers.email_membership_export import EmailMembershipExport
+from app.modules.organizations.core.common.events.membership_export_requested import MembershipExportRequestedEvent
 from app.modules.organizations.core.common.events.organization_invitation_created import (
     OrganizationInvitationCreatedEvent,
 )
+from app.modules.organizations.core.common.ports.membership_export_reader import MembershipExportReader
+from app.modules.organizations.core.queries.export_my_memberships import ExportMyMemberships
 from app.modules.organizations.core.queries.list_my_invitations import ListMyInvitations
 from app.modules.organizations.core.queries.list_my_organizations import ListMyOrganizations
 from app.modules.organizations.core.queries.list_organization_members import ListOrganizationMembers
 from app.modules.organizations.core.queries.ports.organization_reader import OrganizationReader
 from app.modules.organizations.main.config.settings import OrganizationSettings
+from app.modules.organizations.outbound.adapters.sqla_account_deletion_participant import (
+    SqlaAccountDeletionParticipant,
+)
 from app.modules.organizations.outbound.adapters.sqla_membership_checker import SqlaMembershipChecker
 from app.modules.organizations.outbound.adapters.sqla_organization_reader import SqlaOrganizationReader
 from app.modules.organizations.outbound.adapters.sqla_organization_repository import SqlaOrganizationRepository
@@ -166,6 +193,9 @@ def _make_container(entrypoint: Entrypoint, email_settings: EmailSettings) -> As
                     CelerySettings: CelerySettings(),
                     AlertSettings: AlertSettings(),
                     OrganizationSettings: OrganizationSettings(),
+                    RateLimitSettings: RateLimitSettings(),
+                    # The password reset (docs/plans/17-security.md, Step 4b).
+                    PasswordResetSettings: PasswordResetSettings(),
                 },
             )
         case "public_api":
@@ -176,6 +206,10 @@ def _make_container(entrypoint: Entrypoint, email_settings: EmailSettings) -> As
                     PostgresSettings: _POSTGRES,
                     SqlaSettings: _SQLA,
                     ApiKeySettings: ApiKeySettings(),
+                    # The login limits on the route that issues an API key, and where their counts
+                    # are kept (docs/plans/17-security.md, Decisions 61 and 62).
+                    RateLimitSettings: RateLimitSettings(),
+                    RedisSettings: RedisSettings(),
                 },
             )
         case "cli":
@@ -189,6 +223,10 @@ def _make_container(entrypoint: Entrypoint, email_settings: EmailSettings) -> As
                     PasswordHasherSettings: _PASSWORD_HASHER,
                     EmailSettings: email_settings,
                     CelerySettings: CelerySettings(),
+                    RateLimitSettings: RateLimitSettings(),
+                    # As main/cli/container.py passes it: where the Redis store connects when
+                    # RATE_LIMIT_STORE=redis (docs/plans/17-security.md, Step 1k).
+                    RedisSettings: RedisSettings(),
                 },
             )
         case "worker":
@@ -262,8 +300,30 @@ BINDINGS: list[tuple[Entrypoint, type[Any], type[Any]]] = [
     ("web", ListMyOrganizations, ListMyOrganizations),
     ("web", ListMyInvitations, ListMyInvitations),
     ("web", ListOrganizationMembers, ListOrganizationMembers),
+    # The user's data export, added deliberately by docs/plans/17-security.md, Step 5b-2.
+    ("web", ExportMyMemberships, ExportMyMemberships),
+    # Its read, a port of its own in Organizations' core/common (Step 5b-5; Decision 76).
+    ("web", MembershipExportReader, SqlaOrganizationReader),
+    # The emailed export (Step 5b-5): the POST's command, and its handler, which runs inline here
+    # when Celery is off.
+    ("web", RequestMembershipExportEmail, RequestMembershipExportEmail),
+    ("web", EmailMembershipExport, EmailMembershipExport),
+    # Deleting my account (Step 5d; Decisions 79 and 80): the use case, base's eraser, and
+    # Organizations' participant, which AccountDeletionParticipants collects.
+    ("web", DeleteMyAccount, DeleteMyAccount),
+    ("web", AccountEraser, SqlaAccountEraser),
+    ("web", SqlaAccountDeletionParticipant, SqlaAccountDeletionParticipant),
     ("web", SendWelcomeEmail, SendWelcomeEmail),
     ("web", SendOrganizationInvitationEmail, SendOrganizationInvitationEmail),
+    # The password reset's email, added deliberately by docs/plans/17-security.md, Step 4b.
+    ("web", SendPasswordResetEmail, SendPasswordResetEmail),
+    # "Your password was changed", added deliberately by Step 4h (Decision 71).
+    ("web", SendPasswordChangedEmail, SendPasswordChangedEmail),
+    # The account-deleted email (Step 5d; Decision 80).
+    ("web", SendAccountDeletedEmail, SendAccountDeletedEmail),
+    # The wrappers that queue it after the original commands (Step 4h; Decision 71).
+    ("web", NotifyingChangePassword, NotifyingChangePassword),
+    ("web", NotifyingSetUserPassword, NotifyingSetUserPassword),
     ("web", AuthService, AuthService),
     ("web", AuthSessionUtcTimer, AuthSessionUtcTimer),
     ("web", AuthSessionSqlaTxStorage, AuthSessionSqlaTxStorage),
@@ -301,7 +361,8 @@ BINDINGS: list[tuple[Entrypoint, type[Any], type[Any]]] = [
     ("public_api", ListOrganizationMembers, ListOrganizationMembers),
     # The CLI: CliProvider (src/app/base/main/cli/provider.py).
     ("cli", PasswordHasher, BcryptPasswordHasher),
-    ("cli", IdentityProvider, CliIdentityProvider),
+    # The CLI login's limit per username wraps CliIdentityProvider (docs/plans/17-security.md, Step 1e).
+    ("cli", IdentityProvider, RateLimitedCliIdentityProvider),
     ("cli", UserFinder, SqlaUserFinder),
     ("cli", AuthzUserFinder, SqlaUserTxStorage),
     ("cli", AccessRevoker, CliAccessRevoker),
@@ -324,10 +385,18 @@ BINDINGS: list[tuple[Entrypoint, type[Any], type[Any]]] = [
     ("cli", DeactivateUser, DeactivateUser),
     ("cli", ListUsers, ListUsers),
     ("cli", SendWelcomeEmail, SendWelcomeEmail),
+    ("cli", SendPasswordChangedEmail, SendPasswordChangedEmail),
+    ("cli", NotifyingSetUserPassword, NotifyingSetUserPassword),
     # The worker: WorkerProvider (src/app/base/main/worker/provider.py). The outbox
     # repository is bound by its own class there, not by the OutboxRepository port.
     ("worker", SendWelcomeEmail, SendWelcomeEmail),
     ("worker", SendOrganizationInvitationEmail, SendOrganizationInvitationEmail),
+    ("worker", SendPasswordResetEmail, SendPasswordResetEmail),
+    ("worker", SendPasswordChangedEmail, SendPasswordChangedEmail),
+    ("worker", SendAccountDeletedEmail, SendAccountDeletedEmail),
+    # The emailed export's handler and its read, when the Celery worker builds it (Step 5b-5).
+    ("worker", EmailMembershipExport, EmailMembershipExport),
+    ("worker", MembershipExportReader, SqlaOrganizationReader),
     ("worker", SqlaOutboxRepository, SqlaOutboxRepository),
 ]
 
@@ -339,6 +408,12 @@ ABSENT: list[tuple[Entrypoint, type[Any]]] = [
     ("public_api", OrganizationRepository),
     ("public_api", EventDispatcher),
     ("public_api", EmailSender),
+    # A data export is cookie-only (docs/plans/17-security.md, Step 5b-2): a leaked API key
+    # must not be able to pull everything kept about its user (AGENTS.md 3.5).
+    ("public_api", ExportMyMemberships),
+    ("public_api", RequestMembershipExportEmail),
+    # Deleting an account needs the session's password, never an API key (Step 5d; AGENTS.md 3.5).
+    ("public_api", DeleteMyAccount),
     # The CLI manages users only, and subscribes only the welcome email.
     ("cli", OrganizationRepository),
     ("cli", SendOrganizationInvitationEmail),
@@ -407,12 +482,18 @@ SUBSCRIPTIONS: list[tuple[Entrypoint, list[tuple[type[DomainEvent], list[type[Ev
     (
         "web",
         [
+            # Organizations is registered before Notifications, so its subscription comes first
+            # (docs/plans/17-security.md, Step 5b-5).
+            (MembershipExportRequestedEvent, [EmailMembershipExport]),
             (UserRegisteredEvent, [SendWelcomeEmail]),
             (OrganizationInvitationCreatedEvent, [SendOrganizationInvitationEmail]),
+            (PasswordResetRequestedEvent, [SendPasswordResetEmail]),
+            (PasswordChangedEvent, [SendPasswordChangedEmail]),
+            (AccountDeletedEvent, [SendAccountDeletedEmail]),
         ],
     ),
-    # The CLI can create users, but not invite anyone to an organization.
-    ("cli", [(UserRegisteredEvent, [SendWelcomeEmail])]),
+    # The CLI can create users and set their passwords, but not invite anyone to an organization.
+    ("cli", [(UserRegisteredEvent, [SendWelcomeEmail]), (PasswordChangedEvent, [SendPasswordChangedEmail])]),
 ]
 
 
@@ -436,3 +517,11 @@ async def test_the_event_subscriptions_are_todays(
 async def test_an_entrypoint_without_events_has_no_handler_registry(entrypoint: Entrypoint) -> None:
     with pytest.raises(NoFactoryError):
         await _resolve(entrypoint, HandlerRegistry)
+
+
+async def test_the_web_apps_account_deletion_participants_are_todays() -> None:
+    # Every registered unit's participants, built for the request (docs/plans/17-security.md,
+    # Step 5d; Decision 79): today, Organizations' only.
+    participants = await _resolve("web", AccountDeletionParticipants)
+
+    assert [type(participant) for participant in participants] == [SqlaAccountDeletionParticipant]

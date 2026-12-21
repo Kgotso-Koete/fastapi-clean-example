@@ -197,6 +197,7 @@ async def test_remove_returns_403_when_an_admin_removes_an_owner(
 
 @pytest.mark.story("ORG.D3.OM.J3.A3")
 @pytest.mark.story("ORG.D1.US.J2.A1")
+@pytest.mark.story("SEC.D6.AT.J1.A1")
 async def test_remove_returns_404_for_an_outsider(
     it_client: httpx2.AsyncClient,
     it_session: AsyncSession,
