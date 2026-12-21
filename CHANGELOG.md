@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.2] - 2026-12-21: Search plan 11 and its user stories
+
+Documentation only: the plan and stories for search, committed before any of it is built (`AGENTS.md` Clause 13.3).
+
+### Added
+- **The search user stories,** `docs/plans/user-stories/11-search-user-stories.md` (feature code `SCH`): 7 stories in 4 domains. The rules for the search box, account search for admins, a member's search of their own organizations (by name or description, and never shown to a non-member), and the optional Elasticsearch backend.
+
+### Changed
+- **`docs/plans/11-search.md` is researched and rewritten** for the modular monolith: Postgres search first, then Elasticsearch behind the same ports, in one plan. 15 decisions, each beside its source (PostgreSQL 18 and Elasticsearch documentation, OWASP cheat sheets, and the search code of Mastodon, Zulip and Saleor). Its human checks log in with a CSRF token.
+- **The stories files' test counts cite the latest full run** (2026-12-21, 1611 passed), and the security stories' Committed column shows v0.21.0.
+
 ## [0.21.1] - 2026-12-21: A shared header for HUMANS.md and AGENTS.md
 
 ### Changed
