@@ -19,7 +19,12 @@ from typing import Literal
 
 import pytest
 
-from app.base.main.config.production_safety import UnsafeProductionSettingsError, check_production_safety
+from app.base.main.config import production_safety
+from app.base.main.config.production_safety import (
+    UnsafeProductionSettingsError,
+    check_production_safety,
+    check_production_safety_from_environment,
+)
 from app.base.main.config.settings import (
     AppSettings,
     CookieSettings,
@@ -129,6 +134,39 @@ def test_development_is_never_blocked_even_with_every_unsafe_value() -> None:
         # No metrics token: /metrics is open, for the local Prometheus (Decision 65).
         metrics_token="",
     )
+
+
+# Every loader the check uses besides load_app_settings, which says which environment this is.
+_LOADERS_ONLY_PRODUCTION_NEEDS = (
+    "load_cookie_settings",
+    "load_csrf_settings",
+    "load_jwt_settings",
+    "load_password_hasher_settings",
+    "load_postgres_settings",
+    "load_email_settings",
+    "load_sqla_settings",
+    "load_rate_limit_settings",
+    "load_session_settings",
+    "load_security_headers_settings",
+    "load_metrics_settings",
+)
+
+
+@pytest.mark.story("SEC.D7.OP.J1.A3")
+def test_development_loads_no_setting_beyond_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The worker runs this check as its file is imported, and so does every tool that imports the
+    # whole app, such as slotscheck in make check. A fresh clone and GitHub's CI have no .env, so a
+    # setting with no default (JWT_SECRET) can't load there. In development the check has nothing to
+    # check, so it must stop after reading ENVIRONMENT and load nothing else.
+    monkeypatch.setenv("ENVIRONMENT", "development")
+
+    def _must_not_load() -> None:
+        raise AssertionError("development must not load this setting")
+
+    for name in _LOADERS_ONLY_PRODUCTION_NEEDS:
+        monkeypatch.setattr(production_safety, name, _must_not_load)
+
+    check_production_safety_from_environment()
 
 
 @pytest.mark.story("SEC.D2.AT.J1.A1")

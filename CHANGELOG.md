@@ -32,6 +32,7 @@ Everything kept in the security plan (`docs/plans/17-security.md`), built test-f
 - **Usernames could be told apart by how long a login took,** over HTTP, on the API-key route and in the CLI. An unknown username now costs the same password work.
 - **A settings error printed the values next to it,** a real password included, into the log. It now names the setting only.
 - **`make test-docker` could send real emails** when `.secrets` named a real mail server: the test stack's worker delivered what the tests left in the outbox. `docker-compose.test.yml` now always writes emails to the log.
+- **`make check` failed on a fresh clone and in CI,** with no `.env`: the production safety check loaded every setting, `JWT_SECRET` included, before looking at `ENVIRONMENT`, and the worker runs it as its file is imported. Outside production it now stops after reading `ENVIRONMENT`.
 
 ### Removed
 - **`GET /debug/test-error/`,** which let anyone cause a 500 in production. `/http_error/` (with `APP_DEBUG_MODE=true`) tests alerting in development.

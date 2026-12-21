@@ -214,9 +214,17 @@ def check_production_safety_from_environment() -> None:
     Settings a test builds by hand and passes into a program don't go through here; only what the
     environment says does. No real deployment passes settings by hand, so this is what actually
     runs on a server.
+
+    Outside production there is nothing to check, so it stops after reading ENVIRONMENT and loads
+    nothing else. The worker runs it as its file is imported, and so does every tool that imports
+    the whole app (slotscheck in `make check`). A fresh clone or a CI runner has no .env, so a
+    setting with no default, such as JWT_SECRET, couldn't load there.
     """
+    app_settings = load_app_settings()
+    if app_settings.ENVIRONMENT != "production":
+        return
     check_production_safety(
-        app_settings=load_app_settings(),
+        app_settings=app_settings,
         cookie_settings=load_cookie_settings(),
         csrf_settings=load_csrf_settings(),
         jwt_settings=load_jwt_settings(),
