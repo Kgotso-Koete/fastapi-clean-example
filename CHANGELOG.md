@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.1] - 2026-12-21: A shared header for HUMANS.md and AGENTS.md
+
+### Changed
+- **`HUMANS.md` and `AGENTS.md` open with the same header:** the date each was last updated, the Human Designer's name, and the master-copy line. In `HUMANS.md` the master-copy line moves to the top from under the first heading, and the date leaves the sign-off at the bottom, so it is kept in one place.
+
 ## [0.21.0] - 2026-12-20: Security: abuse limits, CSRF, password reset, privacy and safe operation
 
 Everything kept in the security plan (`docs/plans/17-security.md`), built test-first and then checked by hand with 34 human checks. 38 of the 52 stories in `docs/plans/user-stories/17-security-user-stories.md` are built or partly built; 14 are deferred, each with its reason. The abuse limits, the CSRF check, the security headers and the absolute session lifetime are on by default, each with its own switch in `env.example`.

@@ -1,6 +1,8 @@
 # Working agreement between the Human Designer and the Agentic AI
 
-**Updated on:** 20 December 2026
+**Updated on:** 21 December 2026
+
+**Human Designer:** Kgotso Koete
 
 **Master copy:** the master copy of this working agreement is `AGENTS.md` in https://github.com/Kgotso-Koete/fastapi-clean-example. If you are reading it in any other Project, it is a copy: check the master copy for updates that apply before every Delivery, such as a commit (Clause 15.3).
 
