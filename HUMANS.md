@@ -1,5 +1,11 @@
 # Learning -> Cognition -> Originality
 
+**Updated on:** 21 December 2026
+
+**Human Designer:** Kgotso Koete
+
+**Master copy:** the master copy of this document is `HUMANS.md` in https://github.com/Kgotso-Koete/fastapi-clean-example. If you are reading it in any other Project, it is a copy: check the master copy for updates that apply before every Delivery, such as a commit.
+
 <p align="center">
   <img src="humans.svg" alt="Learning flywheel: Designing, Building and Testing turning around Discovering Order, inside a ring of Abstractions, Infrastructure, Money, Experience, Natural Ability, Testability and Feedback Loop Length" width="448">
 </p>
@@ -88,4 +94,4 @@ There are probably more than 12 rules for human thought/learning. I already hit 
 
 Let's make learning meaningful and joyful. Let's use magic and create with words.
 
- - Kgotso Koete, Johannesburg South Africa, updated 19 December 2026 (created 11 November 2026).
+ - Kgotso Koete, Johannesburg South Africa (created 11 November 2026).
