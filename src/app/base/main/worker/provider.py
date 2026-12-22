@@ -3,6 +3,7 @@ from collections.abc import Iterable, Sequence
 from dishka import Provider, Scope, provide
 
 from app.base.main.ioc.outbound import HasherThreadPoolProvider, PersistenceSqlaProvider
+from app.base.main.ioc.search import SearchBackendProvider
 from app.base.main.modules import UNITS, Unit, check_needs, collect_providers
 from app.base.outbound.adapters.sqla_outbox_repository import SqlaOutboxRepository
 
@@ -58,6 +59,9 @@ def get_worker_providers(units: Sequence[Unit] = UNITS) -> Iterable[Provider]:
         WorkerProvider(),
         HasherThreadPoolProvider(),
         PersistenceSqlaProvider(),
+        # The search index handlers run here when Celery is on (docs/plans/11-search.md, Step 11):
+        # the backend, the Elasticsearch client and the account index's handler.
+        SearchBackendProvider(),
         # Every registered unit's worker providers, in registration order
         # (docs/plans/16-modular-monolith.md, "The registry").
         *collect_providers(unit.WORKER_PROVIDERS for unit in units),

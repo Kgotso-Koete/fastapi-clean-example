@@ -3,6 +3,8 @@ from uuid import uuid4
 
 from app.base.core.common.entities.types_ import UserId
 from app.base.core.common.entities.user import User
+from app.base.core.common.events.domain_event import DomainEvent
+from app.base.core.common.ports.event_dispatcher import EventDispatcher
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
 from app.modules.organizations.core.commands.ports.organization_repository import OrganizationRepository
 from app.modules.organizations.core.common.authorization.current_organization_service import CurrentOrganizationService
@@ -20,6 +22,21 @@ from tests.base.unit.core.common.authorization.factories import create_current_u
 # a whole organization's worth of memberships and both need count_owners().
 
 NOW = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+
+
+class RecordingEventDispatcher(EventDispatcher):
+    """Keeps the events it was given to stage and to dispatch, for the commands that tell the
+    search index about a change (docs/plans/11-search.md, Step 11)."""
+
+    def __init__(self) -> None:
+        self.staged: list[DomainEvent] = []
+        self.dispatched: list[DomainEvent] = []
+
+    async def stage(self, events: list[DomainEvent]) -> None:
+        self.staged.extend(events)
+
+    async def dispatch(self, events: list[DomainEvent]) -> None:
+        self.dispatched.extend(events)
 
 
 class FakeMembershipChecker(MembershipChecker):

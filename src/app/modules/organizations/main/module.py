@@ -16,27 +16,41 @@ from typing import Any
 from dishka import Provider
 from fastapi import APIRouter
 
+from app.base.core.commands.ports.search_index_rebuilder import SearchIndexRebuilder
 from app.base.core.common.events.domain_event import DomainEvent
 from app.base.core.common.ports.account_deletion_participant import AccountDeletionParticipant
 from app.base.core.common.ports.event_handler import EventHandler
 from app.modules.organizations.core.common.events.handlers.email_membership_export import EmailMembershipExport
+from app.modules.organizations.core.common.events.handlers.sync_organization_search_index import (
+    SyncOrganizationSearchIndex,
+)
 from app.modules.organizations.core.common.events.membership_export_requested import MembershipExportRequestedEvent
+from app.modules.organizations.core.common.events.organization_created import OrganizationCreatedEvent
+from app.modules.organizations.core.common.events.organization_deleted import OrganizationDeletedEvent
+from app.modules.organizations.core.common.events.organization_updated import OrganizationUpdatedEvent
 from app.modules.organizations.inbound.http.private_api.router import make_organizations_router
 from app.modules.organizations.inbound.http.public_api.router import (
     make_organizations_router as make_public_organizations_router,
 )
 from app.modules.organizations.main.ioc.providers import (
+    OrganizationsCliProvider,
     OrganizationsPublicApiProvider,
     OrganizationsWebProvider,
     OrganizationsWorkerProvider,
 )
 from app.modules.organizations.main.seed import seed_organizations
+from app.modules.organizations.outbound.adapters.elasticsearch_organizations_index_rebuilder import (
+    ElasticsearchOrganizationsIndexRebuilder,
+)
 from app.modules.organizations.outbound.adapters.sqla_account_deletion_participant import (
     SqlaAccountDeletionParticipant,
 )
 from app.modules.organizations.outbound.persistence_sqla.mappings.organization import map_organizations_table
 from app.modules.organizations.outbound.persistence_sqla.mappings.organization_membership import (
     map_organization_memberships_table,
+)
+from app.modules.organizations.outbound.persistence_sqla.mappings.organization_search_index import (
+    map_organization_search_index,
 )
 
 # The name other units use for this one in their NEEDS.
@@ -53,15 +67,21 @@ NEEDS: tuple[str, ...] = ()
 # emails its own data, so it subscribes its own handler. The CLI never asks for an export.
 WEB_SUBSCRIPTIONS: Mapping[type[DomainEvent], Sequence[type[EventHandler[Any]]]] = {
     MembershipExportRequestedEvent: (EmailMembershipExport,),
+    # Keeping the organization search index in step (docs/plans/11-search.md, Step 11; Decisions 18
+    # and 19). Deleted with its last Owner's account too: base raises that event for it.
+    OrganizationCreatedEvent: (SyncOrganizationSearchIndex,),
+    OrganizationUpdatedEvent: (SyncOrganizationSearchIndex,),
+    OrganizationDeletedEvent: (SyncOrganizationSearchIndex,),
 }
 CLI_SUBSCRIPTIONS: Mapping[type[DomainEvent], Sequence[type[EventHandler[Any]]]] = {}
 
 # Its dishka providers at each entrypoint (main/ioc/providers.py): the web app's
 # binds its ports and use cases, the public API's what its two read-only routes
-# need. The CLI and the worker run none of its code, so they have none.
+# need. The CLI's and the worker's are said beside them.
 WEB_PROVIDERS: tuple[type[Provider], ...] = (OrganizationsWebProvider,)
 PUBLIC_API_PROVIDERS: tuple[type[Provider], ...] = (OrganizationsPublicApiProvider,)
-CLI_PROVIDERS: tuple[type[Provider], ...] = ()
+# The CLI rebuilds its search index (`search reindex`; docs/plans/11-search.md, Step 12).
+CLI_PROVIDERS: tuple[type[Provider], ...] = (OrganizationsCliProvider,)
 # The worker builds the emailed export when CELERY_ENABLED=true (Step 5b-5).
 WORKER_PROVIDERS: tuple[type[Provider], ...] = (OrganizationsWorkerProvider,)
 
@@ -70,7 +90,13 @@ WORKER_PROVIDERS: tuple[type[Provider], ...] = (OrganizationsWorkerProvider,)
 # in this module's outbound/persistence_sqla/mappings/. The type is spelled out
 # rather than imported as the registry's TableMapping alias, which lives in
 # src/app/base/main/.
-TABLE_MAPPINGS: tuple[Callable[[], None], ...] = (map_organizations_table, map_organization_memberships_table)
+# The last one adds organization search's GIN index to the organizations table
+# (docs/plans/11-search.md, Step 5).
+TABLE_MAPPINGS: tuple[Callable[[], None], ...] = (
+    map_organizations_table,
+    map_organization_memberships_table,
+    map_organization_search_index,
+)
 
 # Its development-data seed functions (main/seed.py), which scripts/seed_db.py
 # runs after base's own users and API keys when SEED_DB_WITH_TEST_DATA=true. The
@@ -82,6 +108,10 @@ SEEDS: tuple[Callable[..., Awaitable[None]], ...] = (seed_organizations,)
 # organizations the user is the last Owner of, and deleting them when the user asks. Bound by
 # OrganizationsWebProvider.
 ACCOUNT_DELETION_PARTICIPANTS: tuple[type[AccountDeletionParticipant], ...] = (SqlaAccountDeletionParticipant,)
+
+# Its search index, for `search reindex` (docs/plans/11-search.md, Step 12; Decision 20). Bound by
+# OrganizationsCliProvider.
+SEARCH_INDEX_REBUILDERS: tuple[type[SearchIndexRebuilder], ...] = (ElasticsearchOrganizationsIndexRebuilder,)
 
 
 # Its private routers, under /api/v1 in the web app. Every route requires the

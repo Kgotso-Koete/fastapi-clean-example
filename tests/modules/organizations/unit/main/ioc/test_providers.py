@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 import pytest
 from dishka import Provider, Scope, make_async_container, provide
 from dishka.exceptions import NoFactoryError
+from elasticsearch import AsyncElasticsearch
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.core.commands.ports.transaction_manager import TransactionManager
@@ -13,6 +14,7 @@ from app.base.core.common.authorization.current_user_service import CurrentUserS
 from app.base.core.common.ports.email_sender import EmailSender
 from app.base.core.common.ports.event_dispatcher import EventDispatcher
 from app.base.core.common.ports.user_finder import UserFinder
+from app.base.outbound.search_backend import SearchBackend
 from app.modules.organizations.core.commands.accept_organization_invitation import AcceptOrganizationInvitation
 from app.modules.organizations.core.commands.change_organization_member_role import ChangeOrganizationMemberRole
 from app.modules.organizations.core.commands.create_organization import CreateOrganization
@@ -32,6 +34,8 @@ from app.modules.organizations.core.queries.list_my_invitations import ListMyInv
 from app.modules.organizations.core.queries.list_my_organizations import ListMyOrganizations
 from app.modules.organizations.core.queries.list_organization_members import ListOrganizationMembers
 from app.modules.organizations.core.queries.ports.organization_reader import OrganizationReader
+from app.modules.organizations.core.queries.ports.organization_search import OrganizationSearch
+from app.modules.organizations.core.queries.search_my_organizations import SearchMyOrganizations
 from app.modules.organizations.main.config.settings import OrganizationSettings
 from app.modules.organizations.main.ioc.providers import (
     OrganizationsPublicApiProvider,
@@ -44,6 +48,7 @@ from app.modules.organizations.outbound.adapters.sqla_account_deletion_participa
 from app.modules.organizations.outbound.adapters.sqla_membership_checker import SqlaMembershipChecker
 from app.modules.organizations.outbound.adapters.sqla_organization_reader import SqlaOrganizationReader
 from app.modules.organizations.outbound.adapters.sqla_organization_repository import SqlaOrganizationRepository
+from app.modules.organizations.outbound.adapters.sqla_organization_search import SqlaOrganizationSearch
 
 # Organizations' own providers, one per entrypoint that serves its routes
 # (docs/plans/16-modular-monolith.md, Decision 13: a unit brings its providers
@@ -79,6 +84,9 @@ WEB_BINDINGS: Mapping[Any, type[Any]] = {
     EmailMembershipExport: EmailMembershipExport,
     # Organizations' part in deleting an account (Step 5d; Decision 79).
     SqlaAccountDeletionParticipant: SqlaAccountDeletionParticipant,
+    # Organization search (docs/plans/11-search.md, Steps 6 and 10): web only, on Postgres by default.
+    OrganizationSearch: SqlaOrganizationSearch,
+    SearchMyOrganizations: SearchMyOrganizations,
 }
 
 # The worker's (Step 5b-5): only the emailed export's handler and its read, for when Celery is on.
@@ -135,6 +143,17 @@ class FakeBaseProvider(Provider):
     # Bound by shared at every entrypoint that sends email; the export's handler sends one.
     @provide
     def provide_email_sender(self) -> EmailSender:
+        return AsyncMock()
+
+    # Bound by base's SearchProvider in the web app (docs/plans/11-search.md, Step 10): which search
+    # backend answers, and the shared Elasticsearch client. Postgres here, so the binding below is
+    # the default adapter.
+    @provide(scope=Scope.APP)
+    def provide_search_backend(self) -> SearchBackend:
+        return SearchBackend(name="postgres")
+
+    @provide(scope=Scope.APP)
+    def provide_elasticsearch_client(self) -> AsyncElasticsearch:
         return AsyncMock()
 
 

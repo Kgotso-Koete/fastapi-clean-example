@@ -11,11 +11,14 @@ OrganizationSettings from the settings the composition root loads.
 """
 
 from dishka import Provider, Scope, provide
+from elasticsearch import AsyncElasticsearch
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.core.commands.ports.transaction_manager import TransactionManager
 from app.base.core.commands.ports.utc_timer import UtcTimer
 from app.base.core.common.ports.event_dispatcher import EventDispatcher
 from app.base.core.common.ports.user_finder import UserFinder
+from app.base.outbound.search_backend import SearchBackend
 from app.modules.organizations.core.commands.accept_organization_invitation import AcceptOrganizationInvitation
 from app.modules.organizations.core.commands.change_organization_member_role import ChangeOrganizationMemberRole
 from app.modules.organizations.core.commands.create_organization import CreateOrganization
@@ -29,19 +32,38 @@ from app.modules.organizations.core.commands.update_organization import UpdateOr
 from app.modules.organizations.core.common.authorization.current_organization_service import CurrentOrganizationService
 from app.modules.organizations.core.common.authorization.organization_ports import MembershipChecker
 from app.modules.organizations.core.common.events.handlers.email_membership_export import EmailMembershipExport
+from app.modules.organizations.core.common.events.handlers.sync_organization_search_index import (
+    SyncOrganizationSearchIndex,
+)
 from app.modules.organizations.core.common.ports.membership_export_reader import MembershipExportReader
+from app.modules.organizations.core.common.ports.organization_search_index import OrganizationSearchIndex
 from app.modules.organizations.core.queries.export_my_memberships import ExportMyMemberships
 from app.modules.organizations.core.queries.list_my_invitations import ListMyInvitations
 from app.modules.organizations.core.queries.list_my_organizations import ListMyOrganizations
 from app.modules.organizations.core.queries.list_organization_members import ListOrganizationMembers
 from app.modules.organizations.core.queries.ports.organization_reader import OrganizationReader
+from app.modules.organizations.core.queries.ports.organization_search import OrganizationSearch
+from app.modules.organizations.core.queries.search_my_organizations import SearchMyOrganizations
 from app.modules.organizations.main.config.settings import OrganizationSettings
+from app.modules.organizations.outbound.adapters.elasticsearch_organization_search import (
+    ElasticsearchOrganizationSearch,
+)
+from app.modules.organizations.outbound.adapters.elasticsearch_organization_search_index import (
+    ElasticsearchOrganizationSearchIndex,
+)
+from app.modules.organizations.outbound.adapters.elasticsearch_organizations_index_rebuilder import (
+    ElasticsearchOrganizationsIndexRebuilder,
+)
+from app.modules.organizations.outbound.adapters.postgres_organization_search_index import (
+    PostgresOrganizationSearchIndex,
+)
 from app.modules.organizations.outbound.adapters.sqla_account_deletion_participant import (
     SqlaAccountDeletionParticipant,
 )
 from app.modules.organizations.outbound.adapters.sqla_membership_checker import SqlaMembershipChecker
 from app.modules.organizations.outbound.adapters.sqla_organization_reader import SqlaOrganizationReader
 from app.modules.organizations.outbound.adapters.sqla_organization_repository import SqlaOrganizationRepository
+from app.modules.organizations.outbound.adapters.sqla_organization_search import SqlaOrganizationSearch
 
 
 class OrganizationsWebProvider(Provider):
@@ -108,6 +130,47 @@ class OrganizationsWebProvider(Provider):
     # Its part in deleting an account (Step 5d; Decision 79), listed in main/module.py's
     # ACCOUNT_DELETION_PARTICIPANTS, which base's AccountDeletionProvider builds from here.
     account_deletion_participant = provide(SqlaAccountDeletionParticipant)
+    # Organization search (docs/plans/11-search.md, Steps 6 and 10): web only, never the public API
+    # (its "Deliberately out of scope").
+    search_my_organizations = provide(SearchMyOrganizations)
+
+    @provide
+    def provide_organization_search(
+        self,
+        backend: SearchBackend,
+        session: AsyncSession,
+        client: AsyncElasticsearch,
+    ) -> OrganizationSearch:
+        # The same one setting as account search: base's SearchProvider makes the SearchBackend and
+        # the shared Elasticsearch client from SEARCH_BACKEND and ELASTICSEARCH_*.
+        if backend.is_elasticsearch:
+            return ElasticsearchOrganizationSearch(client, session)
+        return SqlaOrganizationSearch(session)
+
+    # Keeping the organization index in step (docs/plans/11-search.md, Step 11): its handler runs
+    # here, inline, when CELERY_ENABLED=false (the worker builds it otherwise).
+    @provide
+    def provide_organization_search_index(
+        self,
+        backend: SearchBackend,
+        session: AsyncSession,
+        client: AsyncElasticsearch,
+    ) -> OrganizationSearchIndex:
+        return _choose_organization_search_index(backend, session, client)
+
+    sync_organization_search_index = provide(SyncOrganizationSearchIndex)
+
+
+def _choose_organization_search_index(
+    backend: SearchBackend,
+    session: AsyncSession,
+    client: AsyncElasticsearch,
+) -> OrganizationSearchIndex:
+    """The same choice for the web app and the worker: on Postgres there's nothing to keep in step,
+    since its own index goes with the row (Step 11)."""
+    if backend.is_elasticsearch:
+        return ElasticsearchOrganizationSearchIndex(client, session)
+    return PostgresOrganizationSearchIndex()
 
 
 class OrganizationsPublicApiProvider(Provider):
@@ -126,6 +189,18 @@ class OrganizationsPublicApiProvider(Provider):
     list_organization_members = provide(ListOrganizationMembers)
 
 
+class OrganizationsCliProvider(Provider):
+    """
+    The CLI's (docs/plans/11-search.md, Step 12; Decision 20): its search index's rebuilder, which
+    `search reindex` runs after base's own (main/module.py lists it in SEARCH_INDEX_REBUILDERS). The
+    Elasticsearch client and the database session come from the CLI's base providers.
+    """
+
+    scope = Scope.REQUEST
+
+    organizations_index_rebuilder = provide(ElasticsearchOrganizationsIndexRebuilder)
+
+
 class OrganizationsWorkerProvider(Provider):
     """
     The Celery worker's (docs/plans/17-security.md, Step 5b-5): the emailed
@@ -138,3 +213,16 @@ class OrganizationsWorkerProvider(Provider):
 
     membership_export_reader = provide(SqlaOrganizationReader, provides=MembershipExportReader)
     email_membership_export = provide(EmailMembershipExport)
+
+    # Keeping the organization index in step when CELERY_ENABLED=true (docs/plans/11-search.md,
+    # Step 11). The backend and the Elasticsearch client come from base's SearchBackendProvider.
+    @provide
+    def provide_organization_search_index(
+        self,
+        backend: SearchBackend,
+        session: AsyncSession,
+        client: AsyncElasticsearch,
+    ) -> OrganizationSearchIndex:
+        return _choose_organization_search_index(backend, session, client)
+
+    sync_organization_search_index = provide(SyncOrganizationSearchIndex)

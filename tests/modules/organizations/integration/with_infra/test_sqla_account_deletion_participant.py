@@ -9,11 +9,13 @@ from app.base.core.common.ports.account_deletion_participant import SoleOwnedIte
 from app.base.core.common.services.user import UserService
 from app.base.core.common.value_objects.description import Description
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
+from app.base.outbound.adapters.system_utc_timer import SystemUtcTimer
 from app.modules.organizations.core.common.entities.organization import Organization, OrganizationId
 from app.modules.organizations.core.common.entities.organization_membership import (
     OrganizationMembership,
     OrganizationRole,
 )
+from app.modules.organizations.core.common.events.organization_deleted import OrganizationDeletedEvent
 from app.modules.organizations.core.common.factories.organization_id_factory import create_organization_id
 from app.modules.organizations.core.common.factories.organization_membership_id_factory import (
     create_organization_membership_id,
@@ -114,7 +116,7 @@ async def test_lists_only_the_organizations_i_am_the_last_active_owner_of(
     invited = await _persist_organization(it_session, co_owner, "Inhumans", age_days=5)
     await _persist_membership(it_session, invited, co_owner, OrganizationRole.OWNER)
     await _persist_membership(it_session, invited, me, OrganizationRole.OWNER, accepted=False)
-    sut = SqlaAccountDeletionParticipant(it_session)
+    sut = SqlaAccountDeletionParticipant(it_session, SystemUtcTimer())
 
     items = await sut.sole_owned_items(me)
 
@@ -125,6 +127,7 @@ async def test_lists_only_the_organizations_i_am_the_last_active_owner_of(
     ]
 
 
+@pytest.mark.story("SCH.D4.SY.J1.A1")
 async def test_deleting_takes_only_those_organizations_with_their_memberships(
     it_session: AsyncSession,
     it_user_service: UserService,
@@ -138,12 +141,17 @@ async def test_deleting_takes_only_those_organizations_with_their_memberships(
     shared = await _persist_organization(it_session, me, "Defenders", age_days=1)
     await _persist_membership(it_session, shared, me, OrganizationRole.OWNER)
     await _persist_membership(it_session, shared, co_owner, OrganizationRole.OWNER)
-    sut = SqlaAccountDeletionParticipant(it_session)
+    sut = SqlaAccountDeletionParticipant(it_session, SystemUtcTimer())
 
-    await sut.delete_sole_owned_items(me)
+    events = await sut.delete_sole_owned_items(me)
     await it_session.commit()
 
     assert await _organization_ids(it_session) == {shared}
+    # One event for the organization that went, none for the one that stays, so the search index
+    # drops exactly that one (docs/plans/11-search.md, Step 11; SCH.D4.SY.J1.A1). The time is the
+    # clock's, so it is taken from the event itself.
+    assert len(events) == 1
+    assert events == [OrganizationDeletedEvent(occurred_at=events[0].occurred_at, organization_id=alone)]
     # The deleted organization's member lost access with it (ON DELETE CASCADE).
     it_session.expire_all()
     remaining = (await it_session.execute(select(organization_memberships_table.c.organization_id))).scalars().all()

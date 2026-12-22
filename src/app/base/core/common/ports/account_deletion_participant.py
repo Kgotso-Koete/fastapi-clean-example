@@ -15,6 +15,7 @@ from typing import NewType, Protocol
 from uuid import UUID
 
 from app.base.core.common.entities.types_ import UserId
+from app.base.core.common.events.domain_event import DomainEvent
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -39,9 +40,14 @@ class AccountDeletionParticipant(Protocol):
         ...
 
     @abstractmethod
-    async def delete_sole_owned_items(self, user_id: UserId) -> None:
+    async def delete_sole_owned_items(self, user_id: UserId) -> list[DomainEvent]:
         """Delete what this user is the last owner of, with everything it owns, because the user
-        chose to. Called just before the account itself is erased."""
+        chose to. Called just before the account itself is erased.
+
+        Returns the events to raise for what it deleted (Organizations: one per organization, so
+        the search index drops it; docs/plans/11-search.md, Step 11). The participant can't
+        dispatch them itself: the commit is the deletion's, so the deletion stages and dispatches
+        them with its own."""
         ...
 
 

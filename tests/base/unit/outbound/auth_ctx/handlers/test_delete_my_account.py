@@ -10,8 +10,9 @@ sessions, API keys, memberships and invitations, and the outbox rows that name m
 AccountDeletedEvent for the confirmation email, and clears my session cookie.
 """
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -55,9 +56,17 @@ def _item(name: str) -> SoleOwnedItem:
     return SoleOwnedItem(kind="organization", id=uuid4(), name=name)
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _ItemDeletedEvent(DomainEvent):
+    """Stands in for a module's own event (Organizations' OrganizationDeletedEvent): base's tests
+    never import a module, just as base's code never does."""
+
+    item_id: UUID
+
+
 class _FakeParticipant(AccountDeletionParticipant):
-    """A module's participant: reports what the user is the last owner of, and logs each call in
-    the shared order."""
+    """A module's participant: reports what the user is the last owner of, logs each call in the
+    shared order, and hands back one event for each item it deleted."""
 
     def __init__(self, calls: list[str], label: str, items: list[SoleOwnedItem]) -> None:
         self._calls = calls
@@ -68,8 +77,9 @@ class _FakeParticipant(AccountDeletionParticipant):
         self._calls.append(f"{self._label}: list")
         return self._items
 
-    async def delete_sole_owned_items(self, user_id: UserId) -> None:
+    async def delete_sole_owned_items(self, user_id: UserId) -> list[DomainEvent]:
         self._calls.append(f"{self._label}: delete")
+        return [_ItemDeletedEvent(occurred_at=NOW, item_id=item.id) for item in self._items]
 
 
 class _FakeAccountEraser(AccountEraser):
@@ -193,6 +203,25 @@ async def test_with_the_box_ticked_my_sole_owned_items_go_then_my_account() -> N
         "dispatch",
     ]
     assert harness.eraser.erased == [harness.user]
+
+
+@pytest.mark.story("SCH.D4.SY.J1.A1")
+async def test_the_events_for_what_participants_deleted_go_out_with_the_account_deletion() -> None:
+    # A participant can't dispatch after the commit, which is this handler's: so it hands back the
+    # events for what it deleted (Organizations: one per organization, for the search index;
+    # docs/plans/11-search.md, Step 11; Decision 18), staged and dispatched with the confirmation.
+    avengers = _item("Avengers")
+    harness = _Harness([avengers], [])
+    await harness.set_known_password()
+
+    await harness.sut.execute(DeleteMyAccountRequest(password=_PASSWORD, delete_sole_owned=True))
+
+    expected = [
+        _ItemDeletedEvent(occurred_at=NOW, item_id=avengers.id),
+        AccountDeletedEvent(occurred_at=NOW, user_id=harness.user.id_, username=_USERNAME, email=_EMAIL),
+    ]
+    assert harness.event_dispatcher.staged == expected
+    assert harness.event_dispatcher.dispatched == expected
 
 
 async def test_with_nothing_sole_owned_no_box_is_needed_and_nothing_else_is_deleted() -> None:

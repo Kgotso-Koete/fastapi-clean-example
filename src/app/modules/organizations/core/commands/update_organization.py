@@ -4,12 +4,16 @@ from typing import TypedDict
 from uuid import UUID
 
 from app.base.core.commands.ports.transaction_manager import TransactionManager
+from app.base.core.commands.ports.utc_timer import UtcTimer
+from app.base.core.common.events.domain_event import DomainEvent
+from app.base.core.common.ports.event_dispatcher import EventDispatcher
 from app.base.core.common.value_objects.description import Description
 from app.modules.organizations.core.commands.ports.organization_repository import OrganizationRepository
 from app.modules.organizations.core.common.authorization.current_organization_service import CurrentOrganizationService
 from app.modules.organizations.core.common.authorization.organization_exceptions import OrganizationNotFoundError
 from app.modules.organizations.core.common.entities.organization import OrganizationId
 from app.modules.organizations.core.common.entities.organization_membership import OrganizationRole
+from app.modules.organizations.core.common.events.organization_updated import OrganizationUpdatedEvent
 from app.modules.organizations.core.common.value_objects.organization_name import OrganizationName
 
 logger = logging.getLogger(__name__)
@@ -44,10 +48,14 @@ class UpdateOrganization:
         current_organization_service: CurrentOrganizationService,
         organization_repository: OrganizationRepository,
         transaction_manager: TransactionManager,
+        utc_timer: UtcTimer,
+        event_dispatcher: EventDispatcher,
     ) -> None:
         self._current_organization_service = current_organization_service
         self._organization_repository = organization_repository
         self._transaction_manager = transaction_manager
+        self._utc_timer = utc_timer
+        self._event_dispatcher = event_dispatcher
 
     async def execute(self, request: UpdateOrganizationRequest) -> UpdateOrganizationResponse:
         logger.info("Update organization: started.")
@@ -68,8 +76,17 @@ class UpdateOrganization:
         organization.name = name
         organization.description = description
 
-        # 4. The tracked entity's change is persisted by the commit.
+        # 4. Tell the search index (docs/plans/11-search.md, Step 11; Decision 18): staged so its
+        #    outbox row commits with the change, dispatched after. Raised on every update, even one
+        #    that changed nothing: the handler only re-reads the row, so an extra one is harmless.
+        events: list[DomainEvent] = [
+            OrganizationUpdatedEvent(occurred_at=self._utc_timer.now.value, organization_id=organization.id_)
+        ]
+        await self._event_dispatcher.stage(events)
+
+        # 5. The tracked entity's change is persisted by the commit.
         await self._transaction_manager.commit()
+        await self._event_dispatcher.dispatch(events)
         logger.info("Update organization: done.")
         return UpdateOrganizationResponse(
             id=organization.id_,

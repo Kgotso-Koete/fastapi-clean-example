@@ -107,6 +107,8 @@ Reading [`docker-compose.yml`](../../../../docker-compose.yml)'s `profiles:` key
 | `celery` | `redis`, `worker` | `CELERY_ENABLED` != `false` (either `ENVIRONMENT`). |
 | `development` | `prometheus`, `grafana`, `loki`, `promtail`, `adminer`, `wiki` | `ENVIRONMENT=development` (regardless of `CELERY_ENABLED`). |
 | `celery-development` | `flower`, `redis-commander` | `CELERY_ENABLED` != `false` **and** `ENVIRONMENT=development`, both at once. |
+| `search` | `elasticsearch` | `SEARCH_BACKEND=elasticsearch` (either `ENVIRONMENT`). |
+| `search-development` | `elasticvue` | `SEARCH_BACKEND=elasticsearch` **and** `ENVIRONMENT=development`, both at once. |
 
 ## What actually changes between `development` and `production`
 

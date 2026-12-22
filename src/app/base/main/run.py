@@ -12,6 +12,7 @@ from app.base.main.config.loader import (
     load_celery_settings,
     load_cookie_settings,
     load_csrf_settings,
+    load_elasticsearch_settings,
     load_email_settings,
     load_jwt_settings,
     load_organization_settings,
@@ -20,6 +21,7 @@ from app.base.main.config.loader import (
     load_postgres_settings,
     load_rate_limit_settings,
     load_redis_settings,
+    load_search_settings,
     load_session_settings,
     load_sqla_settings,
 )
@@ -30,12 +32,14 @@ from app.base.main.config.settings import (
     CelerySettings,
     CookieSettings,
     CsrfSettings,
+    ElasticsearchSettings,
     JwtSettings,
     PasswordHasherSettings,
     PasswordResetSettings,
     PostgresSettings,
     RateLimitSettings,
     RedisSettings,
+    SearchSettings,
     SessionSettings,
     SqlaSettings,
 )
@@ -86,6 +90,8 @@ def make_app(  # noqa: C901 -- new alert_settings branch pushed this past the co
     rate_limit_settings: RateLimitSettings | None = None,
     csrf_settings: CsrfSettings | None = None,
     password_reset_settings: PasswordResetSettings | None = None,
+    search_settings: SearchSettings | None = None,
+    elasticsearch_settings: ElasticsearchSettings | None = None,
 ) -> FastAPI:
     """Pass providers to override existing ones for testing."""
     if app_settings is None:
@@ -125,6 +131,12 @@ def make_app(  # noqa: C901 -- new alert_settings branch pushed this past the co
     # The password reset's link page and lifetime (docs/plans/17-security.md, Step 4b).
     if password_reset_settings is None:
         password_reset_settings = load_password_reset_settings()
+    # Search (docs/plans/11-search.md, Steps 8 and 10): which backend answers, and how to reach
+    # Elasticsearch when it's that one. An unknown SEARCH_BACKEND stops the app here.
+    if search_settings is None:
+        search_settings = load_search_settings()
+    if elasticsearch_settings is None:
+        elasticsearch_settings = load_elasticsearch_settings()
 
     # /openapi.json stays reachable regardless (e.g. to import the schema
     # into Postman/Insomnia) -- only the interactive HTML pages are dev-only.
@@ -159,6 +171,8 @@ def make_app(  # noqa: C901 -- new alert_settings branch pushed this past the co
             OrganizationSettings: organization_settings,
             RateLimitSettings: rate_limit_settings,
             PasswordResetSettings: password_reset_settings,
+            SearchSettings: search_settings,
+            ElasticsearchSettings: elasticsearch_settings,
         },
     )
     setup_dishka(container, app)

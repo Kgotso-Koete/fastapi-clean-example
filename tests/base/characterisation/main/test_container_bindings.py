@@ -32,9 +32,11 @@ from app.base.core.commands.ports.account_eraser import AccountEraser
 from app.base.core.commands.ports.api_key_repository import ApiKeyRepository
 from app.base.core.commands.ports.flusher import Flusher
 from app.base.core.commands.ports.outbox_repository import OutboxRepository
+from app.base.core.commands.ports.search_index_rebuilder import SearchIndexRebuilders
 from app.base.core.commands.ports.transaction_manager import TransactionManager
 from app.base.core.commands.ports.user_tx_storage import UserTxStorage
 from app.base.core.commands.ports.utc_timer import UtcTimer
+from app.base.core.commands.rebuild_search_indexes import RebuildSearchIndexes
 from app.base.core.commands.revoke_admin import RevokeAdmin
 from app.base.core.commands.revoke_api_key import RevokeApiKey
 from app.base.core.commands.set_user_password import SetUserPassword
@@ -43,11 +45,14 @@ from app.base.core.common.authorization.current_user_service import CurrentUserS
 from app.base.core.common.authorization.ports import AuthzUserFinder
 from app.base.core.common.events.account_deleted import AccountDeletedEvent
 from app.base.core.common.events.domain_event import DomainEvent
+from app.base.core.common.events.handlers.sync_account_search_index import SyncAccountSearchIndex
 from app.base.core.common.events.password_changed import PasswordChangedEvent
 from app.base.core.common.events.password_reset_requested import PasswordResetRequestedEvent
+from app.base.core.common.events.user_profile_updated import UserProfileUpdatedEvent
 from app.base.core.common.events.user_registered import UserRegisteredEvent
 from app.base.core.common.ports.access_revoker import AccessRevoker
 from app.base.core.common.ports.account_deletion_participant import AccountDeletionParticipants
+from app.base.core.common.ports.account_search_index import AccountSearchIndex
 from app.base.core.common.ports.api_key_hasher import ApiKeyHasher
 from app.base.core.common.ports.email_sender import EmailSender
 from app.base.core.common.ports.event_dispatcher import EventDispatcher
@@ -62,6 +67,8 @@ from app.base.core.queries.list_api_keys import ListApiKeys
 from app.base.core.queries.list_users import ListUsers
 from app.base.core.queries.ports.api_key_reader import ApiKeyReader
 from app.base.core.queries.ports.user_reader import UserReader
+from app.base.core.queries.ports.user_search import UserSearch
+from app.base.core.queries.search_users import SearchUsers
 from app.base.main.cli.access_revoker import CliAccessRevoker
 from app.base.main.cli.identity_provider import CliPassword, CliUsername
 from app.base.main.cli.provider import get_cli_providers
@@ -72,12 +79,14 @@ from app.base.main.config.settings import (
     AppSettings,
     CelerySettings,
     CookieSettings,
+    ElasticsearchSettings,
     JwtSettings,
     PasswordHasherSettings,
     PasswordResetSettings,
     PostgresSettings,
     RateLimitSettings,
     RedisSettings,
+    SearchSettings,
     SessionSettings,
     SqlaSettings,
 )
@@ -89,8 +98,10 @@ from app.base.outbound.adapters.api_key_identity_provider import ApiKeyIdentityP
 from app.base.outbound.adapters.auth_session_access_revoker import AuthSessionAccessRevoker
 from app.base.outbound.adapters.auth_session_identity_provider import AuthSessionIdentityProvider
 from app.base.outbound.adapters.bcrypt_password_hasher import BcryptPasswordHasher
+from app.base.outbound.adapters.elasticsearch_accounts_index_rebuilder import ElasticsearchAccountsIndexRebuilder
 from app.base.outbound.adapters.hmac_sha256_api_key_hasher import HmacSha256ApiKeyHasher
 from app.base.outbound.adapters.hybrid_event_dispatcher import HybridEventDispatcher
+from app.base.outbound.adapters.postgres_account_search_index import PostgresAccountSearchIndex
 from app.base.outbound.adapters.sqla_account_eraser import SqlaAccountEraser
 from app.base.outbound.adapters.sqla_api_key_reader import SqlaApiKeyReader
 from app.base.outbound.adapters.sqla_api_key_repository import SqlaApiKeyRepository
@@ -99,6 +110,7 @@ from app.base.outbound.adapters.sqla_outbox_repository import SqlaOutboxReposito
 from app.base.outbound.adapters.sqla_transaction_manager import SqlaTransactionManager
 from app.base.outbound.adapters.sqla_user_finder import SqlaUserFinder
 from app.base.outbound.adapters.sqla_user_reader import SqlaUserReader
+from app.base.outbound.adapters.sqla_user_search import SqlaUserSearch
 from app.base.outbound.adapters.sqla_user_tx_storage import SqlaUserTxStorage
 from app.base.outbound.adapters.system_utc_timer import SystemUtcTimer
 from app.base.outbound.auth_ctx.cookie_manager import CookieManager
@@ -139,23 +151,39 @@ from app.modules.organizations.core.commands.update_organization import UpdateOr
 from app.modules.organizations.core.common.authorization.current_organization_service import CurrentOrganizationService
 from app.modules.organizations.core.common.authorization.organization_ports import MembershipChecker
 from app.modules.organizations.core.common.events.handlers.email_membership_export import EmailMembershipExport
+from app.modules.organizations.core.common.events.handlers.sync_organization_search_index import (
+    SyncOrganizationSearchIndex,
+)
 from app.modules.organizations.core.common.events.membership_export_requested import MembershipExportRequestedEvent
+from app.modules.organizations.core.common.events.organization_created import OrganizationCreatedEvent
+from app.modules.organizations.core.common.events.organization_deleted import OrganizationDeletedEvent
 from app.modules.organizations.core.common.events.organization_invitation_created import (
     OrganizationInvitationCreatedEvent,
 )
+from app.modules.organizations.core.common.events.organization_updated import OrganizationUpdatedEvent
 from app.modules.organizations.core.common.ports.membership_export_reader import MembershipExportReader
+from app.modules.organizations.core.common.ports.organization_search_index import OrganizationSearchIndex
 from app.modules.organizations.core.queries.export_my_memberships import ExportMyMemberships
 from app.modules.organizations.core.queries.list_my_invitations import ListMyInvitations
 from app.modules.organizations.core.queries.list_my_organizations import ListMyOrganizations
 from app.modules.organizations.core.queries.list_organization_members import ListOrganizationMembers
 from app.modules.organizations.core.queries.ports.organization_reader import OrganizationReader
+from app.modules.organizations.core.queries.ports.organization_search import OrganizationSearch
+from app.modules.organizations.core.queries.search_my_organizations import SearchMyOrganizations
 from app.modules.organizations.main.config.settings import OrganizationSettings
+from app.modules.organizations.outbound.adapters.elasticsearch_organizations_index_rebuilder import (
+    ElasticsearchOrganizationsIndexRebuilder,
+)
+from app.modules.organizations.outbound.adapters.postgres_organization_search_index import (
+    PostgresOrganizationSearchIndex,
+)
 from app.modules.organizations.outbound.adapters.sqla_account_deletion_participant import (
     SqlaAccountDeletionParticipant,
 )
 from app.modules.organizations.outbound.adapters.sqla_membership_checker import SqlaMembershipChecker
 from app.modules.organizations.outbound.adapters.sqla_organization_reader import SqlaOrganizationReader
 from app.modules.organizations.outbound.adapters.sqla_organization_repository import SqlaOrganizationRepository
+from app.modules.organizations.outbound.adapters.sqla_organization_search import SqlaOrganizationSearch
 from app.shared.main.config.settings import EmailSettings
 from app.shared.outbound.adapters.console_email_sender import ConsoleEmailSender
 from app.shared.outbound.adapters.smtp_email_sender import SmtpEmailSender
@@ -196,6 +224,9 @@ def _make_container(entrypoint: Entrypoint, email_settings: EmailSettings) -> As
                     RateLimitSettings: RateLimitSettings(),
                     # The password reset (docs/plans/17-security.md, Step 4b).
                     PasswordResetSettings: PasswordResetSettings(),
+                    # Search, added deliberately by docs/plans/11-search.md, Steps 8 and 10.
+                    SearchSettings: SearchSettings(),
+                    ElasticsearchSettings: ElasticsearchSettings(),
                 },
             )
         case "public_api":
@@ -227,6 +258,10 @@ def _make_container(entrypoint: Entrypoint, email_settings: EmailSettings) -> As
                     # As main/cli/container.py passes it: where the Redis store connects when
                     # RATE_LIMIT_STORE=redis (docs/plans/17-security.md, Step 1k).
                     RedisSettings: RedisSettings(),
+                    # Search, added deliberately by docs/plans/11-search.md, Step 11: a CLI
+                    # sign-up keeps the account index in step.
+                    SearchSettings: SearchSettings(),
+                    ElasticsearchSettings: ElasticsearchSettings(),
                 },
             )
         case "worker":
@@ -237,6 +272,10 @@ def _make_container(entrypoint: Entrypoint, email_settings: EmailSettings) -> As
                     SqlaSettings: _SQLA,
                     PasswordHasherSettings: _PASSWORD_HASHER,
                     EmailSettings: email_settings,
+                    # Search, added deliberately by docs/plans/11-search.md, Step 11: the
+                    # index handlers run in the worker when Celery is on.
+                    SearchSettings: SearchSettings(),
+                    ElasticsearchSettings: ElasticsearchSettings(),
                 },
             )
 
@@ -296,6 +335,11 @@ BINDINGS: list[tuple[Entrypoint, type[Any], type[Any]]] = [
     ("web", UpdateOrganization, UpdateOrganization),
     ("web", InviteOrganizationMember, InviteOrganizationMember),
     ("web", ListUsers, ListUsers),
+    # Search, added deliberately by docs/plans/11-search.md, Steps 4, 6 and 10: Postgres by default.
+    ("web", UserSearch, SqlaUserSearch),
+    ("web", SearchUsers, SearchUsers),
+    ("web", OrganizationSearch, SqlaOrganizationSearch),
+    ("web", SearchMyOrganizations, SearchMyOrganizations),
     ("web", GetOwnProfile, GetOwnProfile),
     ("web", ListMyOrganizations, ListMyOrganizations),
     ("web", ListMyInvitations, ListMyInvitations),
@@ -321,6 +365,12 @@ BINDINGS: list[tuple[Entrypoint, type[Any], type[Any]]] = [
     ("web", SendPasswordChangedEmail, SendPasswordChangedEmail),
     # The account-deleted email (Step 5d; Decision 80).
     ("web", SendAccountDeletedEmail, SendAccountDeletedEmail),
+    # Keeping the search indexes in step, added deliberately by docs/plans/11-search.md, Step 11:
+    # on the default Postgres backend, the adapters that have nothing to do.
+    ("web", AccountSearchIndex, PostgresAccountSearchIndex),
+    ("web", SyncAccountSearchIndex, SyncAccountSearchIndex),
+    ("web", OrganizationSearchIndex, PostgresOrganizationSearchIndex),
+    ("web", SyncOrganizationSearchIndex, SyncOrganizationSearchIndex),
     # The wrappers that queue it after the original commands (Step 4h; Decision 71).
     ("web", NotifyingChangePassword, NotifyingChangePassword),
     ("web", NotifyingSetUserPassword, NotifyingSetUserPassword),
@@ -387,6 +437,14 @@ BINDINGS: list[tuple[Entrypoint, type[Any], type[Any]]] = [
     ("cli", SendWelcomeEmail, SendWelcomeEmail),
     ("cli", SendPasswordChangedEmail, SendPasswordChangedEmail),
     ("cli", NotifyingSetUserPassword, NotifyingSetUserPassword),
+    # A CLI sign-up keeps the account index in step (docs/plans/11-search.md, Step 11).
+    ("cli", AccountSearchIndex, PostgresAccountSearchIndex),
+    ("cli", SyncAccountSearchIndex, SyncAccountSearchIndex),
+    # `search reindex` (Step 12; Decision 20): its use case, and each index's rebuilder, base's and
+    # Organizations' (which SearchIndexRebuilders lists only on Elasticsearch).
+    ("cli", RebuildSearchIndexes, RebuildSearchIndexes),
+    ("cli", ElasticsearchAccountsIndexRebuilder, ElasticsearchAccountsIndexRebuilder),
+    ("cli", ElasticsearchOrganizationsIndexRebuilder, ElasticsearchOrganizationsIndexRebuilder),
     # The worker: WorkerProvider (src/app/base/main/worker/provider.py). The outbox
     # repository is bound by its own class there, not by the OutboxRepository port.
     ("worker", SendWelcomeEmail, SendWelcomeEmail),
@@ -398,6 +456,12 @@ BINDINGS: list[tuple[Entrypoint, type[Any], type[Any]]] = [
     ("worker", EmailMembershipExport, EmailMembershipExport),
     ("worker", MembershipExportReader, SqlaOrganizationReader),
     ("worker", SqlaOutboxRepository, SqlaOutboxRepository),
+    # The search index handlers, when the Celery worker builds them (docs/plans/11-search.md,
+    # Step 11).
+    ("worker", AccountSearchIndex, PostgresAccountSearchIndex),
+    ("worker", SyncAccountSearchIndex, SyncAccountSearchIndex),
+    ("worker", OrganizationSearchIndex, PostgresOrganizationSearchIndex),
+    ("worker", SyncOrganizationSearchIndex, SyncOrganizationSearchIndex),
 ]
 
 # (entrypoint, what must not be resolvable there); the reasons are in the comments.
@@ -482,18 +546,31 @@ SUBSCRIPTIONS: list[tuple[Entrypoint, list[tuple[type[DomainEvent], list[type[Ev
     (
         "web",
         [
-            # Organizations is registered before Notifications, so its subscription comes first
-            # (docs/plans/17-security.md, Step 5b-5).
+            # Base's own subscriptions come first, then the units' in registration order
+            # (docs/plans/11-search.md, Step 11; Decision 19): the account index is kept in step.
+            (UserRegisteredEvent, [SyncAccountSearchIndex, SendWelcomeEmail]),
+            (UserProfileUpdatedEvent, [SyncAccountSearchIndex]),
+            (AccountDeletedEvent, [SyncAccountSearchIndex, SendAccountDeletedEmail]),
+            # Organizations is registered before Notifications, so its subscriptions come next
+            # (docs/plans/17-security.md, Step 5b-5), the organization index's among them.
             (MembershipExportRequestedEvent, [EmailMembershipExport]),
-            (UserRegisteredEvent, [SendWelcomeEmail]),
+            (OrganizationCreatedEvent, [SyncOrganizationSearchIndex]),
+            (OrganizationUpdatedEvent, [SyncOrganizationSearchIndex]),
+            (OrganizationDeletedEvent, [SyncOrganizationSearchIndex]),
             (OrganizationInvitationCreatedEvent, [SendOrganizationInvitationEmail]),
             (PasswordResetRequestedEvent, [SendPasswordResetEmail]),
             (PasswordChangedEvent, [SendPasswordChangedEmail]),
-            (AccountDeletedEvent, [SendAccountDeletedEmail]),
         ],
     ),
-    # The CLI can create users and set their passwords, but not invite anyone to an organization.
-    ("cli", [(UserRegisteredEvent, [SendWelcomeEmail]), (PasswordChangedEvent, [SendPasswordChangedEmail])]),
+    # The CLI can create users and set their passwords, but not invite anyone to an organization;
+    # a user it creates goes into the account index (Step 11).
+    (
+        "cli",
+        [
+            (UserRegisteredEvent, [SyncAccountSearchIndex, SendWelcomeEmail]),
+            (PasswordChangedEvent, [SendPasswordChangedEmail]),
+        ],
+    ),
 ]
 
 
@@ -517,6 +594,13 @@ async def test_the_event_subscriptions_are_todays(
 async def test_an_entrypoint_without_events_has_no_handler_registry(entrypoint: Entrypoint) -> None:
     with pytest.raises(NoFactoryError):
         await _resolve(entrypoint, HandlerRegistry)
+
+
+async def test_on_postgres_the_cli_has_no_search_index_to_rebuild() -> None:
+    # SEARCH_BACKEND defaults to postgres, which keeps its own indexes with the rows, so
+    # `search reindex` rebuilds nothing (docs/plans/11-search.md, Step 12). Its integration test
+    # covers Elasticsearch, where it rebuilds base's index, then Organizations'.
+    assert await _resolve("cli", SearchIndexRebuilders) == ()
 
 
 async def test_the_web_apps_account_deletion_participants_are_todays() -> None:

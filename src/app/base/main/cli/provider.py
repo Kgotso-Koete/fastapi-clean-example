@@ -35,7 +35,15 @@ from app.base.main.cli.rate_limited_identity_provider import RateLimitedCliIdent
 from app.base.main.config.settings import PasswordHasherSettings
 from app.base.main.ioc.outbound import CeleryProvider, HasherThreadPoolProvider, PersistenceSqlaProvider
 from app.base.main.ioc.rate_limits import RateLimitProvider
-from app.base.main.modules import UNITS, Unit, check_needs, collect_providers, collect_subscriptions
+from app.base.main.ioc.search import CliSearchBackendProvider, SearchReindexProvider
+from app.base.main.modules import (
+    BASE_CLI_SUBSCRIPTIONS,
+    UNITS,
+    Unit,
+    check_needs,
+    collect_providers,
+    collect_subscriptions,
+)
 from app.base.outbound.adapters.bcrypt_password_hasher import (
     BcryptPasswordHasher,
     HasherSemaphore,
@@ -154,12 +162,13 @@ class CliProvider(Provider):
         container: AsyncContainer,
     ) -> dict[type[DomainEvent], Sequence[EventHandler[Any]]]:
         """Pub/Sub registry: maps event types to their subscriber handlers."""
-        # Built like CoreProvider's, from every registered unit's
-        # CLI_SUBSCRIPTIONS: dishka builds each handler class listed there.
+        # Built like CoreProvider's, from base's own CLI subscriptions first
+        # (docs/plans/11-search.md, Step 11; Decision 19), then every registered
+        # unit's CLI_SUBSCRIPTIONS: dishka builds each handler class listed there.
         return {
             event_type: [await container.get(handler_type) for handler_type in handler_types]
             for event_type, handler_types in collect_subscriptions(
-                unit.CLI_SUBSCRIPTIONS for unit in self._units
+                (BASE_CLI_SUBSCRIPTIONS, *(unit.CLI_SUBSCRIPTIONS for unit in self._units))
             ).items()
         }
 
@@ -189,6 +198,12 @@ def get_cli_providers(units: Sequence[Unit] = UNITS) -> tuple[Provider, ...]:
         # The abuse limits' shared bindings (docs/plans/17-security.md, Decision 35), for the CLI
         # login's limit per username. The web-only WebRateLimitProvider is left out.
         RateLimitProvider(),
+        # A user the CLI creates goes into the account search index (docs/plans/11-search.md,
+        # Step 11). Account search itself (SearchProvider) is the web app's alone. The CLI's own
+        # version opens the Elasticsearch client per command, so it closes in the command's loop.
+        CliSearchBackendProvider(),
+        # `search reindex`: base's accounts index, then each unit's (Step 12; Decision 20).
+        SearchReindexProvider(units),
         # Every registered unit's CLI providers, in registration order
         # (docs/plans/16-modular-monolith.md, "The registry").
         *collect_providers(unit.CLI_PROVIDERS for unit in units),

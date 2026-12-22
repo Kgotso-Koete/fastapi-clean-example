@@ -42,7 +42,7 @@ TODO:
 - [ ] Add an append-only audit table for staff corrections across organizations (taken out of the RLS plan's scope; corrections are only logged there) -- see `docs/plans/0-production-readiness-roadmap.md`
 - [x] Expose read-only organization queries (list my organizations, list members) on the public API with an API key; the invitation list and organization writes stay off the public API until API keys can be scoped -- see `docs/plans/0-production-readiness-roadmap.md`
 - [ ] Add scoped API keys (organization-scoped, read vs. write) -- the prerequisite for any organization write over the public API -- see `docs/plans/0-production-readiness-roadmap.md`
-- [ ] Add paginated user and organization text search (prefix/search-as-you-type and keyword) -- Postgres built-in full-text search by default, Elasticsearch optional -- sequenced after the modular monolith, not yet started, full design in `docs/plans/11-search.md`
+- [x] Add paginated user and organization text search (prefix/search-as-you-type and keyword) -- Postgres built-in full-text search by default, Elasticsearch optional -- done in v0.22.0 — see `docs/plans/0-production-readiness-roadmap.md`
 - [x] Add profile editing on the private API: a `description` on users, and self-service and admin user-profile editing (organization name/description editing shipped with Organizations) -- see `docs/plans/10-profile-editing.md`
 - [ ] Add file storage on the private API: image galleries on users and organizations and private documents (PDFs, images), local disk by default or any S3-compatible service (AWS S3, Cloudflare R2, MinIO) -- sequenced after search, not yet started, full design in `docs/plans/12-file-storage.md`
 - [x] Modular monolith restructuring — done in v0.20.0 (`docs/plans/16-modular-monolith.md`): the original app (Identity included) in `src/app/base/`, Organizations and Notifications as modules in `src/app/modules/`, domain-free building blocks (email) in `src/app/shared/`, kept apart by import contracts and a module registry. Identity as a module is a later, separate plan.
@@ -147,6 +147,7 @@ Adminer is included in the docker-compose stack and starts automatically with `m
 - **Adminer**: **http://localhost:8080** - Database management interface (credentials below)
 - **Flower**: **http://localhost:5555** - Celery task monitoring dashboard (see "Background Events" below)
 - **Redis Commander**: **http://localhost:8081** - browse the actual Redis keys (see "Background Events" below)
+- **Elasticvue**: **http://localhost:8082** - see what the search indexes hold, when `SEARCH_BACKEND=elasticsearch` (port `ELASTICVUE_PORT`; `docs/wiki/content/infrastructure-services/search.md`)
 
 **What's Available:**
 - **Metrics Dashboard**: Pre-configured "fastapi-clean-example: App Overview" dashboard with request rate, 5xx error rate, p50/p95/p99 latency, and unhandled exceptions by type

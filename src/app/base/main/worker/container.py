@@ -1,14 +1,18 @@
 from dishka import AsyncContainer, make_async_container
 
 from app.base.main.config.loader import (
+    load_elasticsearch_settings,
     load_email_settings,
     load_password_hasher_settings,
     load_postgres_settings,
+    load_search_settings,
     load_sqla_settings,
 )
 from app.base.main.config.settings import (
+    ElasticsearchSettings,
     PasswordHasherSettings,
     PostgresSettings,
+    SearchSettings,
     SqlaSettings,
 )
 from app.base.main.worker.provider import get_worker_providers
@@ -37,6 +41,9 @@ def build_worker_container() -> AsyncContainer:
             SqlaSettings: load_sqla_settings(),
             PasswordHasherSettings: load_password_hasher_settings(),
             EmailSettings: load_email_settings(),
+            # The search index handlers run here when Celery is on (docs/plans/11-search.md, Step 11).
+            SearchSettings: load_search_settings(),
+            ElasticsearchSettings: load_elasticsearch_settings(),
         },
     )
     return _container

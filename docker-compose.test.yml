@@ -10,20 +10,32 @@ services:
     environment:
       ALLOW_DESTRUCTIVE_TEST_CLEANUP: "1"
       EMAIL_USE_CONSOLE: "true"
+      # Search on Postgres, whatever .secrets says (docs/plans/11-search.md, Step 15):
+      # the test stack starts no Elasticsearch unless `make test-docker
+      # search=elasticsearch` asks, and that passes `run -e SEARCH_BACKEND=...`,
+      # which beats this line (Docker's precedence: `run -e`, then `environment`,
+      # then `env_file`).
+      SEARCH_BACKEND: "postgres"
 
   # EMAIL_USE_CONSOLE, here and on `app`: the worker really does pick up and
   # send what the tests leave in the outbox, such as a welcome email. A
   # .secrets set up for a real mail server would send it for real, so the test
   # stack always writes emails to the log (a value here beats .env's).
+  # SEARCH_BACKEND too: the worker runs the index handlers the tests' events queue.
   worker:
     build:
       args:
         - ENVIRONMENT=development
     environment:
       EMAIL_USE_CONSOLE: "true"
+      SEARCH_BACKEND: "postgres"
 
   db_pg:
     ports: !reset []
 
   redis:
+    ports: !reset []
+
+  # Started only by `make test-docker search=elasticsearch` (docs/plans/11-search.md, Step 9).
+  elasticsearch:
     ports: !reset []

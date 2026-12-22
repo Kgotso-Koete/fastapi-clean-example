@@ -8,6 +8,7 @@ from app.base.main.ioc.outbound import CeleryProvider, outbound_providers
 from app.base.main.ioc.password_changed import PasswordChangedEmailProvider
 from app.base.main.ioc.password_reset import PasswordResetProvider
 from app.base.main.ioc.rate_limits import RateLimitProvider, WebRateLimitProvider
+from app.base.main.ioc.search import SearchBackendProvider, SearchProvider
 from app.base.main.modules import UNITS, Unit, check_needs, collect_providers
 
 
@@ -31,6 +32,11 @@ def get_providers(units: Sequence[Unit] = UNITS) -> Iterable[Provider]:
         PasswordChangedEmailProvider(),
         # Deleting my account, asking every unit's participants (Step 5d; Decision 79).
         AccountDeletionProvider(units),
+        # Search: the backend choice, the Elasticsearch client and keeping the account index in
+        # step (shared with the CLI and the worker), then account search itself
+        # (docs/plans/11-search.md, Steps 4, 10 and 11).
+        SearchBackendProvider(),
+        SearchProvider(),
         # Every registered unit's web providers, in registration order
         # (docs/plans/16-modular-monolith.md, "The registry").
         *collect_providers(unit.WEB_PROVIDERS for unit in units),

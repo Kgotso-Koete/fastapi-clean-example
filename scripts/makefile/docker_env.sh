@@ -46,6 +46,15 @@ fi
 if [ "$rate_limit_store" = "redis" ] && [ "$environment" = "development" ]; then
   profiles="${profiles}rate-limit-redis-development,"
 fi
+# "search" starts the Elasticsearch container, only when search answers from it
+# (docs/plans/11-search.md, Step 9).
+search_backend=$(grep -E '^SEARCH_BACKEND=' .env | tail -1 | cut -d= -f2)
+[ "$search_backend" = "elasticsearch" ] && profiles="${profiles}search,"
+# "search-development" adds the Elasticvue dashboard, only in development (Step 15),
+# like "celery-development" for Flower.
+if [ "$search_backend" = "elasticsearch" ] && [ "$environment" = "development" ]; then
+  profiles="${profiles}search-development,"
+fi
 echo "COMPOSE_PROFILES=${profiles%,}" >> .env
 
 # Prometheus/Grafana have no native way to read env vars into their own

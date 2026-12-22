@@ -29,7 +29,7 @@ from app.base.core.queries.get_own_profile import GetOwnProfile
 from app.base.core.queries.list_users import ListUsers
 from app.base.core.queries.ports.user_reader import UserReader
 from app.base.main.config.settings import PasswordHasherSettings
-from app.base.main.modules import UNITS, Unit, collect_subscriptions
+from app.base.main.modules import BASE_WEB_SUBSCRIPTIONS, UNITS, Unit, collect_subscriptions
 from app.base.outbound.adapters.auth_session_access_revoker import AuthSessionAccessRevoker
 from app.base.outbound.adapters.auth_session_identity_provider import AuthSessionIdentityProvider
 from app.base.outbound.adapters.bcrypt_password_hasher import (
@@ -140,9 +140,11 @@ class CoreProvider(Provider):
         """
         # collect_subscriptions gives handler classes; dishka builds each
         # instance here, from this request's container, with its dependencies.
+        # Base's own subscriptions come first (docs/plans/11-search.md,
+        # Step 11; Decision 19), then every registered unit's.
         return {
             event_type: [await container.get(handler_type) for handler_type in handler_types]
             for event_type, handler_types in collect_subscriptions(
-                unit.WEB_SUBSCRIPTIONS for unit in self._units
+                (BASE_WEB_SUBSCRIPTIONS, *(unit.WEB_SUBSCRIPTIONS for unit in self._units))
             ).items()
         }

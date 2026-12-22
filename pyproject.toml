@@ -10,11 +10,12 @@ authors = [
 ]
 dependencies = [
   "aiosmtplib==5.1.2",
-  "alembic==1.20.0",
+  "alembic==1.20.1",
   "bcrypt==5.0.0",
   "celery[redis]==5.6.3",
   "click==8.3.3",
   "dishka==1.10.1",
+  "elasticsearch[async]==9.6.2",
   "fastapi==0.142.2",
   "fastapi-error-map==1.0.0",
   "prometheus-fastapi-instrumentator==8.1.0",

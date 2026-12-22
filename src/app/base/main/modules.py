@@ -20,8 +20,13 @@ from dishka import AsyncContainer, Provider
 from fastapi import APIRouter
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.base.core.commands.ports.search_index_rebuilder import SearchIndexRebuilder
 from app.base.core.common.entities.types_ import UserId
+from app.base.core.common.events.account_deleted import AccountDeletedEvent
 from app.base.core.common.events.domain_event import DomainEvent
+from app.base.core.common.events.handlers.sync_account_search_index import SyncAccountSearchIndex
+from app.base.core.common.events.user_profile_updated import UserProfileUpdatedEvent
+from app.base.core.common.events.user_registered import UserRegisteredEvent
 from app.base.core.common.ports.account_deletion_participant import AccountDeletionParticipant
 from app.base.core.common.ports.event_handler import EventHandler
 from app.modules.notifications.main import module as notifications
@@ -105,6 +110,10 @@ class Unit(Protocol):
     # Decision 79): classes its web providers bind, asked in registration order
     # what the user is the last owner of. Empty when it holds no such data.
     ACCOUNT_DELETION_PARTICIPANTS: tuple[type[AccountDeletionParticipant], ...]
+    # Its search indexes' rebuilders, for `search reindex` (docs/plans/11-search.md,
+    # Step 12; Decision 20): classes its CLI providers bind, run after base's own,
+    # in registration order. Empty when it has no search index.
+    SEARCH_INDEX_REBUILDERS: tuple[type[SearchIndexRebuilder], ...]
 
     # Its private routers in the web app, under /api/v1, in include order. A
     # function rather than a constant: each router needs the session cookie's
@@ -127,6 +136,20 @@ class MissingUnitError(Exception):
 # sends through. Declared here, not in shared's module.py: a deregistered unit's
 # declarations are gone with it, so only base can say it needs one.
 BASE_NEEDS: tuple[str, ...] = ("shared",)
+
+# Base's own event subscriptions at each entrypoint that dispatches events
+# (docs/plans/11-search.md, Step 11; Decision 19). Base isn't a unit, so it lists
+# them here; the web and CLI registries put them in front of the units' lists.
+# Keeping the account search index in step: the web app creates, edits and
+# deletes accounts; the CLI only creates them.
+BASE_WEB_SUBSCRIPTIONS: Subscriptions = {
+    UserRegisteredEvent: (SyncAccountSearchIndex,),
+    UserProfileUpdatedEvent: (SyncAccountSearchIndex,),
+    AccountDeletedEvent: (SyncAccountSearchIndex,),
+}
+BASE_CLI_SUBSCRIPTIONS: Subscriptions = {
+    UserRegisteredEvent: (SyncAccountSearchIndex,),
+}
 
 
 def check_needs(units: Sequence[Unit]) -> None:
@@ -212,6 +235,18 @@ def collect_account_deletion_participants(
     account asks nobody, and only base's own data goes.
     """
     return tuple(participant for participants in per_unit for participant in participants)
+
+
+def collect_search_index_rebuilders(
+    per_unit: Iterable[Sequence[type[SearchIndexRebuilder]]],
+) -> tuple[type[SearchIndexRebuilder], ...]:
+    """
+    Combines every registered unit's search index rebuilders into the one list
+    `search reindex` runs after base's own (docs/plans/11-search.md, Step 12;
+    Decision 20), units in registration order. With no units, only base's
+    accounts index is rebuilt.
+    """
+    return tuple(rebuilder for rebuilders in per_unit for rebuilder in rebuilders)
 
 
 def collect_table_mappings(per_unit: Iterable[Sequence[TableMapping]]) -> tuple[TableMapping, ...]:

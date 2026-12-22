@@ -209,6 +209,45 @@ class TestHybridEventDispatcherWithCeleryDisabled:
 
         handler.handle.assert_called_once_with(event)
 
+    @pytest.mark.story("SCH.D4.SY.J1.A1")
+    @pytest.mark.asyncio
+    async def test_a_failing_background_handler_is_logged_and_the_rest_still_run(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # dispatch() runs AFTER commit(): the change is saved, and "background" means the caller
+        # doesn't wait for it. With Celery on, the worker retries a failure; here nothing can, so
+        # raising would only turn a saved change into an error (docs/plans/11-search.md,
+        # Decision 21). The failure is logged by name, and the next handler still runs.
+        failing = _make_handler("background")
+        failing.handle.side_effect = ConnectionError("Elasticsearch is restarting")
+        next_handler = _make_handler("background")
+        dispatcher = HybridEventDispatcher(
+            handler_registry={_TestEvent: [failing, next_handler]},
+            celery_enabled=CeleryEnabled(False),
+            outbox=Mock(),
+        )
+        event = _TestEvent(occurred_at=datetime.now(UTC))
+
+        await dispatcher.dispatch([event])
+
+        next_handler.handle.assert_called_once_with(event)
+        assert f"Background handler failed: _TestEvent -> {type(failing).__name__}" in caplog.text
+
+    @pytest.mark.story("SCH.D4.SY.J1.A1")
+    @pytest.mark.asyncio
+    async def test_a_failing_sync_handler_still_fails_the_call(self) -> None:
+        # A "sync" handler is one the caller waits for, so its failure is the caller's to see.
+        failing = _make_handler("sync")
+        failing.handle.side_effect = ConnectionError("down")
+        dispatcher = HybridEventDispatcher(
+            handler_registry={_TestEvent: [failing]},
+            celery_enabled=CeleryEnabled(False),
+            outbox=Mock(),
+        )
+
+        with pytest.raises(ConnectionError):
+            await dispatcher.dispatch([_TestEvent(occurred_at=datetime.now(UTC))])
+
     @pytest.mark.asyncio
     async def test_sync_handler_is_unaffected(self) -> None:
         handler = _make_handler("sync")

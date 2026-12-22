@@ -396,3 +396,36 @@ class ApiKeySettings(BaseModel):
     # Counts only active (non-revoked) keys -- revoking an old key frees up
     # a slot, so this isn't a lifetime cap.
     MAX_PER_USER: int = Field(ge=1, default=10)
+
+
+class SearchSettings(BaseModel):
+    """
+    Search (docs/plans/11-search.md, Step 8; SCH.D4.OP.J1.A1), under the SEARCH_ prefix.
+
+    BACKEND chooses what answers account and organization search. "postgres", the default, uses
+    Postgres's built-in text search and needs nothing beyond the database the app already has;
+    "elasticsearch" sends searches to an Elasticsearch server, an optional upgrade for a deployment
+    that outgrows it (AGENTS.md Clause 6.7). Anything else is refused at start-up, so a typo can't
+    quietly pick a backend, the same way RATE_LIMIT_STORE refuses one.
+    """
+
+    BACKEND: Literal["postgres", "elasticsearch"] = "postgres"
+
+
+class ElasticsearchSettings(BaseModel):
+    """
+    How the app reaches Elasticsearch when SEARCH_BACKEND=elasticsearch (docs/plans/11-search.md,
+    Step 10; Decision 17), under the ELASTICSEARCH_ prefix. Unread otherwise.
+
+    URL defaults to the bundled `elasticsearch` container, over plain HTTP inside the Docker
+    network; an Elasticsearch on another machine is given as https://..., whose certificate the
+    client trusts like any public site's. PASSWORD is the same variable the bundled container takes
+    its `elastic` password from (docker-compose.yml), so one value in .secrets sets both sides.
+    REQUEST_TIMEOUT_S is how long a search waits for an answer before giving up with 503 (Decision
+    15), so a hung Elasticsearch can't hang every search.
+    """
+
+    URL: str = "http://elasticsearch:9200"
+    USERNAME: str = "elastic"
+    PASSWORD: str = ""
+    REQUEST_TIMEOUT_S: float = Field(gt=0, default=5.0)

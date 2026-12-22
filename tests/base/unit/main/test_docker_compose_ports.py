@@ -80,6 +80,22 @@ def test_the_data_stores_ports_are_found() -> None:
     assert "127.0.0.1:${REDIS_PORT:-6379}:6379" in ports
 
 
+@pytest.mark.story("SCH.D4.OP.J1.A1")
+def test_elasticsearchs_port_is_found() -> None:
+    # The optional search server (docs/plans/11-search.md, Step 9): found, so the test below checks
+    # it too, and holds its whole index, so it must never listen on every address.
+    assert "127.0.0.1:${ELASTICSEARCH_PORT:-9200}:9200" in _published_ports()
+
+
+@pytest.mark.story("SCH.D4.OP.J1.A3")
+def test_elasticvues_port_is_found() -> None:
+    # The Elasticsearch dashboard (docs/plans/11-search.md, Step 15): on its own setting with a default,
+    # like Redis Commander's, and found, so the test below makes sure it never listens on every
+    # address. 8080 is the port the container serves on ("docker run -p 8080:8080",
+    # https://github.com/cars10/elasticvue#docker).
+    assert "127.0.0.1:${ELASTICVUE_PORT:-8082}:8080" in _published_ports()
+
+
 def test_every_published_port_listens_on_127_0_0_1_only() -> None:
     # Lists the offending entries, so a failure names the exact port that lost its 127.0.0.1.
     open_to_every_address = [port for port in _published_ports() if not port.startswith(_LOCALHOST_ONLY)]

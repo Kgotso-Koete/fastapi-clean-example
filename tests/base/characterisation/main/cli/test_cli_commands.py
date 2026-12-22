@@ -30,6 +30,9 @@ TODAYS_COMMAND_TREE: list[tuple[str, list[list[str]]]] = [
     # Deleting data whose time is up, run by cron (docs/plans/17-security.md, Step 5f).
     ("cli retention", []),
     ("cli retention purge", []),
+    # Rebuilding the search indexes, added deliberately by docs/plans/11-search.md, Step 12.
+    ("cli search", []),
+    ("cli search reindex", []),
 ]
 
 

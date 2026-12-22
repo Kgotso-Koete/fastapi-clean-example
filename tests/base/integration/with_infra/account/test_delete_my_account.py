@@ -9,6 +9,7 @@ from sqlalchemy import func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.core.common.events.account_deleted import AccountDeletedEvent
+from app.base.core.common.events.handlers.sync_account_search_index import SyncAccountSearchIndex
 from app.base.core.common.ports.email_sender import EmailSender
 from app.base.core.common.services.user import UserService
 from app.base.main.worker.tasks import _dispatch
@@ -144,16 +145,19 @@ async def test_waiting_emails_about_me_go_and_the_confirmation_reaches_my_old_ad
     r = await it_client.post(DELETE_ACCOUNT_ENDPOINT, json={"password": account.password})
     assert r.status_code == 204
 
-    # What's left in the outbox is only the confirmation, waiting for the worker.
+    # What's left in the outbox is the deletion's own event, waiting for the worker: base's search
+    # index sync first (docs/plans/11-search.md, Step 11; Decision 19), then the confirmation. The
+    # waiting email about me is gone.
     it_session.expire_all()
     rows = list((await it_session.scalars(select(OutboxMessage))).all())
     assert [(row.event_type, row.handler_type) for row in rows] == [
+        (dotted_path(AccountDeletedEvent), dotted_path(SyncAccountSearchIndex)),
         (dotted_path(AccountDeletedEvent), dotted_path(SendAccountDeletedEmail)),
     ]
     assert it_spy_email_sender.sent == []
 
     # The worker delivers it: the same code its Celery task runs for each relayed outbox row.
-    [queued] = rows
+    queued = next(row for row in rows if row.handler_type == dotted_path(SendAccountDeletedEmail))
     await _dispatch(queued.event_type, queued.handler_type, queued.payload)
     [sent] = it_spy_email_sender.sent
     assert sent["to_emails"] == [account.email]
