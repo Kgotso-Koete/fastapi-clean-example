@@ -4,6 +4,7 @@ import click
 
 from app.base.main.cli.container import build_cli_container, close_cli_container
 from app.base.main.cli.retention import make_retention_group
+from app.base.main.cli.search import make_search_group
 from app.base.main.cli.users.group import make_users_group
 from app.base.main.config.production_safety import check_production_safety_from_environment
 
@@ -36,3 +37,5 @@ def root_group(ctx: click.Context, username: str, password: str) -> None:
 root_group.add_command(make_users_group())
 # Deleting data whose time is up (docs/plans/17-security.md, Step 5f).
 root_group.add_command(make_retention_group())
+# Rebuilding the search indexes (docs/plans/11-search.md, Step 12).
+root_group.add_command(make_search_group())

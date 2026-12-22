@@ -8,6 +8,7 @@ from dishka import AsyncContainer, Provider, make_async_container
 from fastapi import APIRouter, FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.base.core.commands.ports.search_index_rebuilder import SearchIndexRebuilder
 from app.base.core.common.entities.types_ import UserId
 from app.base.core.common.events.account_deleted import AccountDeletedEvent
 from app.base.core.common.events.domain_event import DomainEvent
@@ -17,9 +18,12 @@ from app.base.core.common.events.user_registered import UserRegisteredEvent
 from app.base.core.common.ports.account_deletion_participant import AccountDeletionParticipant
 from app.base.core.common.ports.event_handler import EventHandler
 from app.base.main.cli.provider import get_cli_providers
+from app.base.main.config.settings import ElasticsearchSettings, PostgresSettings, SearchSettings, SqlaSettings
 from app.base.main.ioc.provider_registry import get_providers
 from app.base.main.ioc.public_api import get_public_api_providers
 from app.base.main.modules import (
+    BASE_CLI_SUBSCRIPTIONS,
+    BASE_WEB_SUBSCRIPTIONS,
     UNITS,
     MissingUnitError,
     Seed,
@@ -52,12 +56,19 @@ from app.modules.notifications.main.ioc.providers import (
     NotificationsWorkerProvider,
 )
 from app.modules.organizations.core.common.events.handlers.email_membership_export import EmailMembershipExport
+from app.modules.organizations.core.common.events.handlers.sync_organization_search_index import (
+    SyncOrganizationSearchIndex,
+)
 from app.modules.organizations.core.common.events.membership_export_requested import MembershipExportRequestedEvent
+from app.modules.organizations.core.common.events.organization_created import OrganizationCreatedEvent
+from app.modules.organizations.core.common.events.organization_deleted import OrganizationDeletedEvent
 from app.modules.organizations.core.common.events.organization_invitation_created import (
     OrganizationInvitationCreatedEvent,
 )
+from app.modules.organizations.core.common.events.organization_updated import OrganizationUpdatedEvent
 from app.modules.organizations.main import module as organizations
 from app.modules.organizations.main.ioc.providers import (
+    OrganizationsCliProvider,
     OrganizationsPublicApiProvider,
     OrganizationsWebProvider,
     OrganizationsWorkerProvider,
@@ -69,6 +80,9 @@ from app.modules.organizations.outbound.adapters.sqla_account_deletion_participa
 from app.modules.organizations.outbound.persistence_sqla.mappings.organization import map_organizations_table
 from app.modules.organizations.outbound.persistence_sqla.mappings.organization_membership import (
     map_organization_memberships_table,
+)
+from app.modules.organizations.outbound.persistence_sqla.mappings.organization_search_index import (
+    map_organization_search_index,
 )
 from app.shared.main import module as shared
 from app.shared.main.ioc.providers import SharedEmailProvider
@@ -96,6 +110,9 @@ class FakeUnit:
     # Empty by default too: the participants test reads the real units (docs/plans/17-security.md,
     # Step 5d).
     ACCOUNT_DELETION_PARTICIPANTS: tuple[type[AccountDeletionParticipant], ...] = ()
+    # Empty by default too: the rebuilders test reads the real units (docs/plans/11-search.md,
+    # Step 12).
+    SEARCH_INDEX_REBUILDERS: tuple[type[SearchIndexRebuilder], ...] = ()
 
     # No routes: only the router test reads routers, and it reads the real units.
     def make_web_routers(self, *, cookie_name: str) -> Sequence[APIRouter]:
@@ -205,6 +222,10 @@ def test_the_registered_units_subscribe_todays_web_handlers() -> None:
         PasswordChangedEvent: (SendPasswordChangedEmail,),
         # The emailed memberships export, Organizations' first subscription (Step 5b-5; Decision 76).
         MembershipExportRequestedEvent: (EmailMembershipExport,),
+        # Keeping the organization search index in step (docs/plans/11-search.md, Step 11).
+        OrganizationCreatedEvent: (SyncOrganizationSearchIndex,),
+        OrganizationUpdatedEvent: (SyncOrganizationSearchIndex,),
+        OrganizationDeletedEvent: (SyncOrganizationSearchIndex,),
         # The account-deleted email (Step 5d; Decision 80).
         AccountDeletedEvent: (SendAccountDeletedEmail,),
     }
@@ -388,9 +409,11 @@ def test_the_registered_units_supply_todays_table_mappings() -> None:
     # two tables, organizations first, then organization_memberships.
     # Notifications has no tables. The functions are compared by identity: the
     # registry must hand map_tables() these very functions, not copies.
+    # Organization search's GIN index joined them deliberately (docs/plans/11-search.md, Step 5).
     assert collect_table_mappings(unit.TABLE_MAPPINGS for unit in UNITS) == (
         map_organizations_table,
         map_organization_memberships_table,
+        map_organization_search_index,
     )
 
 
@@ -421,6 +444,8 @@ def test_the_registered_units_provide_todays_bindings_at_each_entrypoint() -> No
     ]
     assert [type(p) for p in collect_providers(unit.CLI_PROVIDERS for unit in UNITS)] == [
         SharedEmailProvider,
+        # Its search index's rebuilder, for `search reindex` (docs/plans/11-search.md, Step 12).
+        OrganizationsCliProvider,
         NotificationsCliProvider,
     ]
     assert [type(p) for p in collect_providers(unit.WORKER_PROVIDERS for unit in UNITS)] == [
@@ -531,14 +556,15 @@ HandlerRegistry = dict[type[DomainEvent], Sequence[EventHandler[Any]]]
 
 
 @pytest.mark.parametrize(
-    "get_entrypoint_providers",
+    ("get_entrypoint_providers", "base_subscriptions"),
     [
-        pytest.param(get_providers, id="web"),
-        pytest.param(get_cli_providers, id="cli"),
+        pytest.param(get_providers, BASE_WEB_SUBSCRIPTIONS, id="web"),
+        pytest.param(get_cli_providers, BASE_CLI_SUBSCRIPTIONS, id="cli"),
     ],
 )
-async def test_an_entrypoint_built_without_modules_subscribes_no_handlers(
+async def test_an_entrypoint_built_without_modules_subscribes_only_bases_own_handlers(
     get_entrypoint_providers: Callable[[Sequence[Unit]], Iterable[Provider]],
+    base_subscriptions: Subscriptions,
 ) -> None:
     # The feature-delete rule at unit speed (plan 16, user story 4): an entrypoint
     # built with no modules registered (only shared, which base needs, and
@@ -547,15 +573,27 @@ async def test_an_entrypoint_built_without_modules_subscribes_no_handlers(
     # handler nobody bound, and the first command that raises an event would fail
     # with NoFactoryError. tests/base/integration/with_infra/main/
     # test_app_without_notifications.py proves the same end to end for the web app.
+    # What's left is base's own subscriptions (docs/plans/11-search.md, Step 11;
+    # Decision 19): keeping the account search index in step, which needs no module.
     # The worker isn't here: it has no registry, it resolves each handler by its
-    # dotted path. No settings are passed in: the registry needs only the container
-    # itself, and building a container or a scope never opens a connection.
+    # dotted path. The settings passed in are what building base's handler reaches
+    # (the search backend, and the database session its adapter is given); building
+    # a container, a scope or a session never opens a connection.
     # skip_validation: dishka normally checks the whole graph at build time, which
     # needs every settings object the real entrypoint passes in (PasswordHasherSettings
     # and the rest). Only the registry is resolved here, so dishka checks just what it
     # needs. Each real entrypoint's whole graph is still validated by
     # tests/base/characterisation/main/test_container_bindings.py and the integration tests.
-    container = make_async_container(*get_entrypoint_providers((shared,)), skip_validation=True)
+    container = make_async_container(
+        *get_entrypoint_providers((shared,)),
+        context={
+            SearchSettings: SearchSettings(),
+            ElasticsearchSettings: ElasticsearchSettings(),
+            PostgresSettings: PostgresSettings(DB="db", HOST="host", PORT=5432, USER="user", PASSWORD="password"),
+            SqlaSettings: SqlaSettings(),
+        },
+        skip_validation=True,
+    )
     try:
         # REQUEST scope, as a real request or CLI command resolves it.
         async with container() as request_container:
@@ -563,4 +601,7 @@ async def test_an_entrypoint_built_without_modules_subscribes_no_handlers(
     finally:
         await container.close()
 
-    assert registry == {}
+    subscriptions = {
+        event_type: tuple(type(handler) for handler in handlers) for event_type, handlers in registry.items()
+    }
+    assert subscriptions == base_subscriptions

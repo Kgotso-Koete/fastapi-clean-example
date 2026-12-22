@@ -16,6 +16,7 @@ from typing import Any
 from dishka import Provider
 from fastapi import APIRouter
 
+from app.base.core.commands.ports.search_index_rebuilder import SearchIndexRebuilder
 from app.base.core.common.events.domain_event import DomainEvent
 from app.base.core.common.ports.account_deletion_participant import AccountDeletionParticipant
 from app.base.core.common.ports.event_handler import EventHandler
@@ -50,6 +51,9 @@ SEEDS: tuple[Callable[..., Awaitable[None]], ...] = ()
 # Its parts in deleting an account (docs/plans/17-security.md, Step 5d): none. shared stores
 # nothing of its own.
 ACCOUNT_DELETION_PARTICIPANTS: tuple[type[AccountDeletionParticipant], ...] = ()
+
+# Its search indexes (docs/plans/11-search.md, Step 12): none.
+SEARCH_INDEX_REBUILDERS: tuple[type[SearchIndexRebuilder], ...] = ()
 
 
 # Its private routers: none. shared serves no routes. The registry asks every

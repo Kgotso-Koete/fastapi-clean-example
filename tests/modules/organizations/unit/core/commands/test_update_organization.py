@@ -16,11 +16,16 @@ from app.modules.organizations.core.common.entities.organization_membership impo
     OrganizationMembershipId,
     OrganizationRole,
 )
+from app.modules.organizations.core.common.events.organization_updated import OrganizationUpdatedEvent
 from app.modules.organizations.core.common.factories.organization_id_factory import create_organization_id
 from app.modules.organizations.core.common.value_objects.organization_name import OrganizationName
-from tests.base.unit.core.commands.api_keys.factories import FakeTransactionManager
+from tests.base.unit.core.commands.api_keys.factories import FakeTransactionManager, FakeUtcTimer
 from tests.base.unit.core.common.services.factories import create_user
-from tests.modules.organizations.unit.core.commands.factories import NOW, create_current_organization_service
+from tests.modules.organizations.unit.core.commands.factories import (
+    NOW,
+    RecordingEventDispatcher,
+    create_current_organization_service,
+)
 
 # The user story these tests prove (docs/plans/user-stories/9-organizations-user-stories.md),
 # counted per story by tests/conftest.py. The outsider test also proves the privacy story.
@@ -91,10 +96,13 @@ class _Harness:
         )
         self.repository = _FakeOrganizationRepository([self.organization] if organization_exists else [])
         self.transaction_manager = FakeTransactionManager()
+        self.event_dispatcher = RecordingEventDispatcher()
         self.sut = UpdateOrganization(
             current_organization_service=create_current_organization_service(self.caller, caller_role),
             organization_repository=self.repository,
             transaction_manager=self.transaction_manager,
+            utc_timer=FakeUtcTimer(UtcDatetime(NOW)),
+            event_dispatcher=self.event_dispatcher,
         )
 
     def request(self, *, name: str | None = None, description: str | None = None) -> UpdateOrganizationRequest:
@@ -104,6 +112,23 @@ class _Harness:
         assert self.organization.name == OrganizationName(_NAME)
         assert self.organization.description == Description(_DESCRIPTION)
         assert self.transaction_manager.commit_call_count == 0
+        # A refused update tells nobody: the search index has nothing to catch up on.
+        assert self.event_dispatcher.staged == []
+        assert self.event_dispatcher.dispatched == []
+
+
+@pytest.mark.story("SCH.D4.SY.J1.A1")
+async def test_an_update_raises_organization_updated_with_its_id() -> None:
+    # Staged with the change and dispatched after the commit, so the search index's handler hears
+    # of it through the outbox (docs/plans/11-search.md, Step 11; Decision 18). Only the id: the
+    # handler reads the organization as it is then (Decision 12).
+    h = _Harness(caller_role=OrganizationRole.ADMIN)
+
+    await h.sut.execute(h.request(name="New Avengers"))
+
+    expected = [OrganizationUpdatedEvent(occurred_at=NOW, organization_id=h.organization.id_)]
+    assert h.event_dispatcher.staged == expected
+    assert h.event_dispatcher.dispatched == expected
 
 
 @pytest.mark.parametrize(

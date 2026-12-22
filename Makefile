@@ -21,7 +21,7 @@ PROJECT_NAME ?= $(or $(shell grep -h '^APP_SERVICE_NAME=' env.example .secrets 2
 ENVIRONMENT ?= $(or $(shell grep -h '^ENVIRONMENT=' env.example .secrets 2>/dev/null | tail -1 | cut -d= -f2),development)
 # Every dashboard `open-dashboards` knows, by name; each name's URL is the
 # DASHBOARD_URL_<name> variable defined below the port variables.
-DASHBOARDS := docs public-docs adminer coverage coverage-docker grafana prometheus metrics flower redis-commander wiki
+DASHBOARDS := docs public-docs adminer coverage coverage-docker grafana prometheus metrics flower redis-commander elasticvue wiki
 # Which of DASHBOARDS to open, as a comma-separated list (env files have no
 # arrays): e.g. "docs,grafana,wiki". An EMPTY value means none, so this
 # can't use the $(or ...) fallback above, which treats empty as unset:
@@ -44,6 +44,8 @@ GRAFANA_PORT ?= $(or $(shell grep -h '^GRAFANA_PORT=' env.example .secrets 2>/de
 PROMETHEUS_PORT ?= $(or $(shell grep -h '^PROMETHEUS_PORT=' env.example .secrets 2>/dev/null | tail -1 | cut -d= -f2),9090)
 FLOWER_PORT ?= $(or $(shell grep -h '^FLOWER_PORT=' env.example .secrets 2>/dev/null | tail -1 | cut -d= -f2),5555)
 REDIS_COMMANDER_PORT ?= $(or $(shell grep -h '^REDIS_COMMANDER_PORT=' env.example .secrets 2>/dev/null | tail -1 | cut -d= -f2),8081)
+# The Elasticsearch dashboard (docs/plans/11-search.md, Step 15).
+ELASTICVUE_PORT ?= $(or $(shell grep -h '^ELASTICVUE_PORT=' env.example .secrets 2>/dev/null | tail -1 | cut -d= -f2),8082)
 # One URL per name in DASHBOARDS (see OPEN_DASHBOARDS above).
 DASHBOARD_URL_docs := http://127.0.0.1:$(UVICORN_PORT)/docs
 DASHBOARD_URL_public-docs := http://127.0.0.1:$(UVICORN_PORT)/public/docs
@@ -55,6 +57,7 @@ DASHBOARD_URL_prometheus := http://localhost:$(PROMETHEUS_PORT)
 DASHBOARD_URL_metrics := http://localhost:$(UVICORN_PORT)/metrics
 DASHBOARD_URL_flower := http://localhost:$(FLOWER_PORT)
 DASHBOARD_URL_redis-commander := http://localhost:$(REDIS_COMMANDER_PORT)
+DASHBOARD_URL_elasticvue := http://localhost:$(ELASTICVUE_PORT)
 DASHBOARD_URL_wiki := http://localhost:$(WIKI_PORT)
 # OPEN_DASHBOARDS as a space-separated list, so $(foreach) can walk it.
 COMMA := ,
@@ -129,6 +132,30 @@ UNIT_TEST_FOLDER := tests/$(if $(filter base shared,$(unit)),$(unit),modules/$(u
 PYTEST_PATHS_LIGHT := $(filter $(UNIT_TEST_FOLDER)/%,$(PYTEST_PATHS_LIGHT))
 PYTEST_PATHS_APP_INFRA := $(filter $(UNIT_TEST_FOLDER)/%,$(PYTEST_PATHS_APP_INFRA))
 PYTEST_PATHS_MIGRATIONS := $(filter $(UNIT_TEST_FOLDER)/%,$(PYTEST_PATHS_MIGRATIONS))
+endif
+# search=elasticsearch runs the search tests against Elasticsearch
+# (docs/plans/11-search.md, Step 9; Decision 13), e.g.
+# `make test-docker search=elasticsearch`. Like unit=, a narrower form of the
+# Docker runs, not another command: the throwaway stack also starts the
+# `elasticsearch` service, only the search test files run (every with_infra
+# test file with "search" in its name), each with SEARCH_BACKEND=elasticsearch
+# so it answers through the Elasticsearch adapters, and the migration tests,
+# which don't depend on the search backend, are left out. Without it, no test
+# run starts Elasticsearch. Any other value is refused before anything runs.
+SEARCH_BACKENDS := elasticsearch
+SEARCH_TEST_ENV :=
+ifneq ($(strip $(search)),)
+ifeq ($(filter $(search),$(SEARCH_BACKENDS)),)
+$(error Unknown search backend '$(search)'. Known search backends: $(SEARCH_BACKENDS))
+endif
+INFRA_SERVICES := $(INFRA_SERVICES) $(search)
+PYTEST_PATHS_APP_INFRA := $(wildcard \
+	tests/base/integration/with_infra/*/test_*search*.py \
+	tests/base/integration/with_infra/*/*/test_*search*.py \
+	tests/modules/*/integration/with_infra/test_*search*.py \
+	tests/modules/*/integration/with_infra/*/test_*search*.py)
+PYTEST_PATHS_MIGRATIONS :=
+SEARCH_TEST_ENV := -e SEARCH_BACKEND=$(search)
 endif
 # Stops make, naming the unit, when unit= leaves a run with no test folders:
 # a module with only infrastructure tests asked for its light tests, or a
@@ -310,7 +337,7 @@ test-docker-app: docker-env
 	else \
 	  echo "INFRA_SERVICES is empty, skipping infra startup"; \
 	fi; \
-	$(DC_TEST_DOCKER) run -T --build --name $(TEST_RUNNER) app \
+	$(DC_TEST_DOCKER) run -T --build $(SEARCH_TEST_ENV) --name $(TEST_RUNNER) app \
 		pytest $(PYTEST_ARGS_VERBOSE) \
 			$(PYTEST_PATHS_APP_INFRA) \
 			$(PYTEST_ARGS_COV_DOCKER) \
@@ -357,7 +384,7 @@ test-docker-file: docker-env
 	    $(DC_TEST_DOCKER) up --build $(INFRA_INIT_SERVICES) >/dev/null; \
 	  fi; \
 	fi; \
-	$(DC_TEST_DOCKER) run -T --build --rm app \
+	$(DC_TEST_DOCKER) run -T --build --rm $(SEARCH_TEST_ENV) app \
 		pytest $(PYTEST_ARGS_VERBOSE) $(path) \
 		|| rc=$$?; \
 	$(DC_TEST_DOCKER) down -v --remove-orphans; \

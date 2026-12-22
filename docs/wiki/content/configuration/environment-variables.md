@@ -120,6 +120,17 @@ Every variable currently defined in [`env.example`](../../../../env.example), gr
 | `APP_LOGGING_LEVEL` | `DEBUG` | Python logging level passed to `setup_logging()`. |
 | `APP_LOG_FORMAT` | `json` | `"human"` for readable local dev output, `"json"` for structured logs a shipper (Promtail) can parse and filter on. |
 
+### Search
+
+| Variable | Default | What it does |
+|---|---|---|
+| `SEARCH_BACKEND` | `postgres` | What answers account and organization search: `postgres`, which needs nothing beyond the database, or `elasticsearch`, the optional upgrade. `elasticsearch` also switches on the `search` Compose profile, which starts the bundled container. Anything else stops the app at start-up. See [Search](../infrastructure-services/search.md). |
+| `ELASTICSEARCH_PORT` | `9200` | Host-mapped port of the bundled Elasticsearch container, on `127.0.0.1` only. |
+| `ELASTICSEARCH_PASSWORD` | `elasticdev` | The built-in `elastic` user's password, read by both the bundled container and the app. A development placeholder: set a real one in `.secrets` (at least 6 letters and digits). After changing it, remove the `elasticsearch_data` volume and rebuild the indexes (see [Search](../infrastructure-services/search.md)). |
+| `ELASTICSEARCH_URL` | `http://elasticsearch:9200` | How the app reaches Elasticsearch: the bundled container over plain HTTP inside the Docker network; `https://...` for one on another machine. |
+| `ELASTICSEARCH_USERNAME` | `elastic` | The user the app logs in as. |
+| `ELASTICSEARCH_REQUEST_TIMEOUT_S` | `5` | Seconds a search waits for Elasticsearch before answering `503`. |
+
 ### Alerting
 
 | Variable | Default | What it does |
@@ -198,6 +209,12 @@ Every variable currently defined in [`env.example`](../../../../env.example), gr
 | Variable | Default | What it does |
 |---|---|---|
 | `REDIS_COMMANDER_PORT` | `8081` | Host-mapped port for browsing the actual Redis broker/result-backend keys (dev-only). |
+
+### Elasticvue
+
+| Variable | Default | What it does |
+|---|---|---|
+| `ELASTICVUE_PORT` | `8082` | Host-mapped port for the Elasticvue dashboard, which shows what the search indexes hold (dev-only, with `SEARCH_BACKEND=elasticsearch`). The bundled Elasticsearch allows `http://localhost:` this port to call it from the browser (CORS). |
 
 ### Observability stack
 

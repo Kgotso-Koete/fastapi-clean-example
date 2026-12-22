@@ -96,19 +96,22 @@ class DeleteMyAccount:
         ]
         if items and not request.delete_sole_owned:
             raise SoleOwnedItemsError(items)
+        # Each participant hands back the events for what it deleted (docs/plans/11-search.md,
+        # Step 11): they go out with this deletion's own, since the commit is this handler's.
+        events: list[DomainEvent] = []
         if items:
             for participant in self._participants:
-                await participant.delete_sole_owned_items(current_user.id_)
+                events.extend(await participant.delete_sole_owned_items(current_user.id_))
 
         # Read before the row goes: the confirmation email needs them afterwards.
-        events: list[DomainEvent] = [
+        events.append(
             AccountDeletedEvent(
                 occurred_at=self._utc_timer.now.value,
                 user_id=current_user.id_,
                 username=current_user.username.value,
                 email=current_user.email.value,
             )
-        ]
+        )
         await self._account_eraser.erase(current_user)
         # Staged after the erase, which deletes the outbox rows naming the user, so the
         # confirmation's own row isn't among them; with Celery on it commits with the deletion.

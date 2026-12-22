@@ -4,19 +4,23 @@ from app.base.main.cli.identity_provider import CliPassword, CliUsername
 from app.base.main.cli.provider import get_cli_providers
 from app.base.main.config.loader import (
     load_celery_settings,
+    load_elasticsearch_settings,
     load_email_settings,
     load_password_hasher_settings,
     load_postgres_settings,
     load_rate_limit_settings,
     load_redis_settings,
+    load_search_settings,
     load_sqla_settings,
 )
 from app.base.main.config.settings import (
     CelerySettings,
+    ElasticsearchSettings,
     PasswordHasherSettings,
     PostgresSettings,
     RateLimitSettings,
     RedisSettings,
+    SearchSettings,
     SqlaSettings,
 )
 from app.shared.main.config.settings import EmailSettings
@@ -46,6 +50,10 @@ def build_cli_container(username: str, password: str) -> AsyncContainer:
             # Where the Redis store connects when RATE_LIMIT_STORE=redis (Step 1k; Decision 50),
             # so the CLI login counts in the same store as the web app's.
             RedisSettings: load_redis_settings(),
+            # A user the CLI creates goes into the account search index (docs/plans/11-search.md,
+            # Step 11).
+            SearchSettings: load_search_settings(),
+            ElasticsearchSettings: load_elasticsearch_settings(),
         },
     )
     return _container

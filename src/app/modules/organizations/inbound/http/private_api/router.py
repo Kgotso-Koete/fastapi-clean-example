@@ -29,6 +29,9 @@ from app.modules.organizations.inbound.http.private_api.remove_organization_memb
 from app.modules.organizations.inbound.http.private_api.request_membership_export_email import (
     make_request_membership_export_email_router,
 )
+from app.modules.organizations.inbound.http.private_api.search_my_organizations import (
+    make_search_my_organizations_router,
+)
 from app.modules.organizations.inbound.http.private_api.update_organization import make_update_organization_router
 
 
@@ -56,4 +59,8 @@ def make_organizations_router(*, cookie_name: str) -> APIRouter:
     router.include_router(make_list_organization_members_router())
     router.include_router(make_delete_organization_router())
     router.include_router(make_update_organization_router())
+    # Organization search (docs/plans/11-search.md, Step 6). A GET on /search/ fully matches this
+    # route; the PATCH and DELETE routes on /{organization_id}/ match the path but not the method,
+    # and Starlette serves a full match before them.
+    router.include_router(make_search_my_organizations_router())
     return router

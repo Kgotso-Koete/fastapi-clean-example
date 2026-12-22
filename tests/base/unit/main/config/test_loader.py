@@ -22,6 +22,7 @@ from app.base.main.config.loader import (
     load_celery_settings,
     load_cookie_settings,
     load_csrf_settings,
+    load_elasticsearch_settings,
     load_jwt_settings,
     load_metrics_settings,
     load_organization_settings,
@@ -30,6 +31,7 @@ from app.base.main.config.loader import (
     load_postgres_settings,
     load_rate_limit_settings,
     load_redis_settings,
+    load_search_settings,
     load_security_headers_settings,
     load_session_settings,
     load_sqla_settings,
@@ -436,6 +438,34 @@ def test_load_api_key_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -
     sut = load_api_key_settings()
 
     assert sut.MAX_PER_USER == 7
+
+
+@pytest.mark.story("SCH.D4.OP.J1.A1")
+def test_load_search_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The value that isn't the default, so a default can't pass by accident
+    # (docs/plans/11-search.md, Step 8).
+    monkeypatch.setenv("SEARCH_BACKEND", "elasticsearch")
+
+    sut = load_search_settings()
+
+    assert sut.BACKEND == "elasticsearch"
+
+
+@pytest.mark.story("SCH.D4.OP.J1.A1")
+def test_load_elasticsearch_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Unusual values, so a default can't pass by accident (docs/plans/11-search.md, Step 10). The
+    # password is the same variable the bundled container reads, so one value sets both sides.
+    monkeypatch.setenv("ELASTICSEARCH_URL", "https://search.example.com:9243")
+    monkeypatch.setenv("ELASTICSEARCH_USERNAME", "search_app")
+    monkeypatch.setenv("ELASTICSEARCH_PASSWORD", "notthedefault42")
+    monkeypatch.setenv("ELASTICSEARCH_REQUEST_TIMEOUT_S", "2.5")
+
+    sut = load_elasticsearch_settings()
+
+    assert sut.URL == "https://search.example.com:9243"
+    assert sut.USERNAME == "search_app"
+    assert sut.PASSWORD == "notthedefault42"
+    assert sut.REQUEST_TIMEOUT_S == 2.5
 
 
 # The abuse limits (docs/plans/17-security.md, Step 1d; Decision 33): one block of RATE_LIMIT_

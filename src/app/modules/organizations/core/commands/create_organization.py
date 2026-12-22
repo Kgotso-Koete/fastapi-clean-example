@@ -7,6 +7,8 @@ from uuid import UUID
 from app.base.core.commands.ports.transaction_manager import TransactionManager
 from app.base.core.commands.ports.utc_timer import UtcTimer
 from app.base.core.common.authorization.current_user_service import CurrentUserService
+from app.base.core.common.events.domain_event import DomainEvent
+from app.base.core.common.ports.event_dispatcher import EventDispatcher
 from app.base.core.common.value_objects.description import Description
 from app.modules.organizations.core.commands.ports.organization_repository import OrganizationRepository
 from app.modules.organizations.core.common.entities.organization import Organization
@@ -14,6 +16,7 @@ from app.modules.organizations.core.common.entities.organization_membership impo
     OrganizationMembership,
     OrganizationRole,
 )
+from app.modules.organizations.core.common.events.organization_created import OrganizationCreatedEvent
 from app.modules.organizations.core.common.factories.organization_id_factory import create_organization_id
 from app.modules.organizations.core.common.factories.organization_membership_id_factory import (
     create_organization_membership_id,
@@ -51,11 +54,13 @@ class CreateOrganization:
         organization_repository: OrganizationRepository,
         utc_timer: UtcTimer,
         transaction_manager: TransactionManager,
+        event_dispatcher: EventDispatcher,
     ) -> None:
         self._current_user_service = current_user_service
         self._organization_repository = organization_repository
         self._utc_timer = utc_timer
         self._transaction_manager = transaction_manager
+        self._event_dispatcher = event_dispatcher
 
     async def execute(self, request: CreateOrganizationRequest) -> CreateOrganizationResponse:
         logger.info("Create organization: started.")
@@ -93,7 +98,12 @@ class CreateOrganization:
         )
         self._organization_repository.add(organization)
         self._organization_repository.add_membership(owner_membership)
+        # Tell the search index (docs/plans/11-search.md, Step 11; Decision 18): staged so its
+        # outbox row commits with the new rows, dispatched after, like CreateUser.
+        events: list[DomainEvent] = [OrganizationCreatedEvent(occurred_at=now.value, organization_id=organization.id_)]
+        await self._event_dispatcher.stage(events)
         await self._transaction_manager.commit()
+        await self._event_dispatcher.dispatch(events)
 
         logger.info("Create organization: done.")
         return CreateOrganizationResponse(

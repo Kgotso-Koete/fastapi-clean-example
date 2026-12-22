@@ -46,7 +46,10 @@ services:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 2s
       timeout: 2s
-      retries: 5
+      # About a minute: a cold start sets up an empty database first, and 5 tries
+      # (about 10 seconds) could give up before it was ready (docs/plans/11-search.md,
+      # the human checks' open item 4). A ready database passes at the first probe.
+      retries: 30
       start_period: 1s
 
   # --- Celery broker + worker (per-handler background event dispatch) ---
@@ -130,6 +133,86 @@ services:
   # shows up in Flower/Redis on every tick even when there's nothing to
   # drain, polluting the audit trail a Celery task is otherwise meant to
   # be for this app.
+
+  # --- Optional search server (docs/plans/11-search.md, Step 9) ---
+  # Only with SEARCH_BACKEND=elasticsearch, which switches on the "search"
+  # profile (scripts/makefile/*_env.sh): search answers from Postgres by
+  # default and needs no other service.
+  # - single-node: one node that elects itself, in development mode, so a
+  #   failed bootstrap check (vm.max_map_count, for one) is only a warning;
+  #   a production node sets vm.max_map_count itself (the search wiki page).
+  # - Security on, with the `elastic` user's password from
+  #   ELASTICSEARCH_PASSWORD (in .secrets); plain HTTP inside the Docker
+  #   network, like Postgres and Redis, and the port on 127.0.0.1 only
+  #   (Decision 17). An Elasticsearch on another machine is reached over
+  #   https:// instead.
+  # - A 1 GB memory limit, which also sizes Java's heap (Elasticsearch's
+  #   Docker guide); no ES_JAVA_OPTS.
+  # - Its data in the named volume `elasticsearch_data`, so the index survives
+  #   a recreate (`make upd`, a deploy) (docs/plans/11-search.md, Decision 24;
+  #   "You should use a volume bound to /usr/share/elasticsearch/data",
+  #   Elastic's production Docker guide). Built from Postgres with
+  #   `make cli args="search reindex"` once at the start and after a restore.
+  #   `make down` keeps it; to empty it, remove the volume while the stack is down.
+  # - CORS for the `elasticvue` dashboard below (docs/plans/11-search.md,
+  #   Step 15): its page, served from localhost:ELASTICVUE_PORT, calls
+  #   Elasticsearch straight from the browser, so Elasticsearch must allow
+  #   that one origin, exactly, never "*" ("considered a security risk", Elastic's
+  #   http.cors.allow-origin setting). The setting names and values are
+  #   Elasticvue's own (https://github.com/cars10/elasticvue#elasticsearch-configuration).
+  #   The Authorization header it sends is in Elasticsearch's default
+  #   http.cors.allow-headers already.
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
+    restart: on-failure
+    profiles: ["search"]
+    ports:
+      - "127.0.0.1:${ELASTICSEARCH_PORT:-9200}:9200"
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=true
+      - xpack.security.http.ssl.enabled=false
+      - ELASTIC_PASSWORD=${ELASTICSEARCH_PASSWORD:-elasticdev}
+      - http.cors.enabled=true
+      - http.cors.allow-origin=http://localhost:${ELASTICVUE_PORT:-8082}
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    mem_limit: 1g
+    healthcheck:
+      # Healthy once the cluster answers green or yellow (a single node's
+      # replicas can never be placed, so yellow is normal here).
+      test: ["CMD-SHELL", "curl -s -u elastic:$$ELASTIC_PASSWORD http://localhost:9200/_cluster/health | grep -qE '\"status\":\"(green|yellow)\"'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # Elasticvue -- see what the search indexes hold, in the browser, the way
+  # Adminer shows Postgres and Redis Commander shows Redis
+  # (docs/plans/11-search.md, Step 15; Decision 23; SCH.D4.OP.J1.A3).
+  # Dev-only, like those two: "search-development" needs both
+  # SEARCH_BACKEND=elasticsearch and ENVIRONMENT=development
+  # (scripts/makefile/*_env.sh). Search never needs it.
+  # - The container serves on 8080 ("docker run -p 8080:8080",
+  #   https://github.com/cars10/elasticvue#docker); ELASTICVUE_PORT is the host's.
+  # - ELASTICVUE_CLUSTERS adds the bundled cluster at every start (the same
+  #   README section). Its address is the one the BROWSER uses, the host's
+  #   published port, not the Docker network's `elasticsearch:9200`: the
+  #   page calls Elasticsearch from your machine. The README warns that a
+  #   stored password "is readable by everyone who can open elasticvue":
+  #   here that's only this machine (127.0.0.1), and only the development
+  #   password.
+  elasticvue:
+    image: cars10/elasticvue:2.0.2
+    restart: unless-stopped
+    profiles: ["search-development"]
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    environment:
+      - 'ELASTICVUE_CLUSTERS=[{"name": "bundled Elasticsearch", "uri": "http://localhost:${ELASTICSEARCH_PORT:-9200}", "username": "elastic", "password": "${ELASTICSEARCH_PASSWORD:-elasticdev}"}]'
+    ports:
+      - "127.0.0.1:${ELASTICVUE_PORT:-8082}:8080"
 
   # Dev-only (a monitoring dashboard, not infrastructure the app itself
   # needs): "celery-development" requires both CELERY_ENABLED=true and
@@ -272,3 +355,5 @@ volumes:
   prometheus_data:
   grafana_data:
   loki_data:
+  # The search index (docs/plans/11-search.md, Decision 24).
+  elasticsearch_data:

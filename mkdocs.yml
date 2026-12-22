@@ -74,6 +74,7 @@ nav:
       - Background Jobs (Celery / Redis): content/infrastructure-services/background-jobs.md
       - Observability (Prometheus, Grafana, Loki): content/infrastructure-services/observability.md
       - Email (SMTP): content/infrastructure-services/email.md
+      - Search (Postgres / Elasticsearch): content/infrastructure-services/search.md
   - Configuration:
       - Settings System (pydantic-settings): content/configuration/settings-system.md
       - Environment Variables (.env / .secrets): content/configuration/environment-variables.md

@@ -7,6 +7,7 @@ from app.base.inbound.http.users.deactivate_user import make_deactivate_user_rou
 from app.base.inbound.http.users.grant_admin import make_grant_admin_router
 from app.base.inbound.http.users.list_users import make_list_users_router
 from app.base.inbound.http.users.revoke_admin import make_revoke_admin_router
+from app.base.inbound.http.users.search_users import make_search_users_router
 from app.base.inbound.http.users.set_user_password import make_set_user_password_router
 from app.base.inbound.http.users.update_user_profile import make_update_user_profile_router
 
@@ -25,4 +26,6 @@ def make_users_router(*, cookie_name: str) -> APIRouter:
     router.include_router(make_activate_user_router())
     router.include_router(make_deactivate_user_router())
     router.include_router(make_update_user_profile_router())
+    # Account search (docs/plans/11-search.md, Step 4).
+    router.include_router(make_search_users_router())
     return router

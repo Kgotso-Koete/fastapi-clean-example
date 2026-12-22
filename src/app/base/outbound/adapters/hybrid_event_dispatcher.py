@@ -98,10 +98,26 @@ class HybridEventDispatcher:
         """
         for event in events:
             for handler in self._handlers.get(type(event), ()):
-                if handler.DISPATCH_MODE == "sync" or not self._celery_enabled:
+                if handler.DISPATCH_MODE == "sync":
                     logger.info(
                         "Dispatching (sync) %s -> %s",
                         type(event).__name__,
                         type(handler).__name__,
                     )
                     await handler.handle(event)
+                elif not self._celery_enabled:
+                    await self._run_background_inline(event, handler)
+
+    async def _run_background_inline(self, event: DomainEvent, handler: EventHandler[Any]) -> None:
+        """
+        The Celery-disabled fallback for a "background" handler. The change is already committed,
+        and "background" means the caller doesn't wait for it, so a failure is logged by name
+        rather than raised (docs/plans/11-search.md, Decision 21): raising would turn a saved change
+        into an error, and with no worker here nothing would retry it anyway. The next handler
+        still runs. With Celery on, the worker's task retries a failure instead.
+        """
+        logger.info("Dispatching (sync) %s -> %s", type(event).__name__, type(handler).__name__)
+        try:
+            await handler.handle(event)
+        except Exception:
+            logger.exception("Background handler failed: %s -> %s", type(event).__name__, type(handler).__name__)

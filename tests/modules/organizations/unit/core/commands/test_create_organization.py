@@ -17,6 +17,7 @@ from app.modules.organizations.core.common.entities.organization_membership impo
     OrganizationMembershipId,
     OrganizationRole,
 )
+from app.modules.organizations.core.common.events.organization_created import OrganizationCreatedEvent
 from app.modules.organizations.core.common.value_objects.organization_name import OrganizationName
 from tests.base.unit.core.commands.api_keys.factories import FakeTransactionManager, FakeUtcTimer
 from tests.base.unit.core.common.authorization.factories import (
@@ -26,6 +27,7 @@ from tests.base.unit.core.common.authorization.factories import (
     create_current_user_service,
 )
 from tests.base.unit.core.common.services.factories import create_user
+from tests.modules.organizations.unit.core.commands.factories import RecordingEventDispatcher
 
 # The user story these tests prove (docs/plans/user-stories/9-organizations-user-stories.md),
 # counted per story by tests/conftest.py.
@@ -100,12 +102,14 @@ def _make_sut(
     current_user_service: CurrentUserService,
     organization_repository: OrganizationRepository | None = None,
     transaction_manager: TransactionManager | None = None,
+    event_dispatcher: RecordingEventDispatcher | None = None,
 ) -> CreateOrganization:
     return CreateOrganization(
         current_user_service=current_user_service,
         organization_repository=organization_repository or FakeOrganizationRepository(),
         utc_timer=FakeUtcTimer(_NOW),
         transaction_manager=transaction_manager or FakeTransactionManager(),
+        event_dispatcher=event_dispatcher or RecordingEventDispatcher(),
     )
 
 
@@ -176,6 +180,28 @@ async def test_returns_the_new_organizations_id_name_description_and_created_at(
     assert response["name"] == "Avengers"
     assert response["description"] == _DESCRIPTION
     assert response["created_at"] == _NOW.value
+
+
+@pytest.mark.story("SCH.D4.SY.J1.A1")
+@pytest.mark.asyncio
+async def test_raises_organization_created_with_the_new_organizations_id() -> None:
+    # Staged with the new rows and dispatched after the commit, so the search index's handler
+    # hears of it through the outbox (docs/plans/11-search.md, Step 11; Decision 18). Only the id:
+    # the handler reads the organization as it is then (Decision 12).
+    user = create_user()
+    repository = FakeOrganizationRepository()
+    event_dispatcher = RecordingEventDispatcher()
+    sut = _make_sut(
+        current_user_service=create_current_user_service(user),
+        organization_repository=repository,
+        event_dispatcher=event_dispatcher,
+    )
+
+    await sut.execute(CreateOrganizationRequest(name="Avengers", description=_DESCRIPTION))
+
+    expected = [OrganizationCreatedEvent(occurred_at=_NOW.value, organization_id=repository.added[0].id_)]
+    assert event_dispatcher.staged == expected
+    assert event_dispatcher.dispatched == expected
 
 
 @pytest.mark.asyncio

@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.0] - 2026-12-23: Search, on Postgres or Elasticsearch
+
+Everything in the search plan (`docs/plans/11-search.md`), built test-first: Steps 1 to 15, Decisions 16 to 25 added along the way. All 8 stories in `docs/plans/user-stories/11-search-user-stories.md` are built.
+
+### Added
+- **Account search for admins,** `GET /api/v1/users/search/?q=…`: by the first letters of words in a username or an email address, in any order, with the users list's fields and paging. A USER gets `403`.
+- **A member's search of their own organizations,** `GET /api/v1/organizations/search/?q=…`: by name or description, a name match first, over accepted memberships only; nobody else ever finds an organization.
+- **The search box's shared rules** (`SearchQuery`): letters and digits only, 2 to 100 characters, at most 5 words; paging capped at 100 a page and 10,000 deep (`422` beyond).
+- **Postgres full-text search by default,** with GIN indexes on accounts and organizations (two migrations).
+- **Elasticsearch, optional** (`SEARCH_BACKEND=elasticsearch`, `ELASTICSEARCH_*`): an `elasticsearch` 9.6.0 container in the `search` profile, password on, capped at 1 GB, its data in the named volume `elasticsearch_data`, so the index survives a recreate (Decision 24). The same search tests pass on both backends (`make test-docker search=elasticsearch`).
+- **The Elasticsearch indexes kept in step through the outbox:** new events for profile edits and for creating, updating and deleting organizations (deleted with their last owner's account too), and one index handler per unit. Base subscribes its own handler in `BASE_WEB_SUBSCRIPTIONS` and `BASE_CLI_SUBSCRIPTIONS` (Decision 19).
+- **`make cli args="search reindex"`:** rebuilds every index from Postgres after an admin login, while searches keep answering. Each unit lists its rebuilder in `SEARCH_INDEX_REBUILDERS` (Decision 20).
+- **A wiki page on search,** `docs/wiki/content/infrastructure-services/search.md`.
+- **An Elasticsearch dashboard, Elasticvue** (`cars10/elasticvue:2.0.2`), in development with `SEARCH_BACKEND=elasticsearch`: already connected to the bundled container, on `ELASTICVUE_PORT` (8082), and opened by `make upd` when `OPEN_DASHBOARDS` lists `elasticvue`. The Elasticsearch container allows that one origin (CORS).
+
+### Changed
+- **Dependencies:** `alembic` 1.20.0 to 1.20.1, which stops a false change being detected in the search indexes (Decision 16); `elasticsearch[async]==9.6.2` added.
+- **`AccountDeletionParticipant.delete_sole_owned_items` returns the events for what it deleted,** which account deletion dispatches with its own.
+- **With Celery off, a failed `"background"` handler is logged, not raised** (Decision 21): the change it follows is already saved, so the request no longer answers 500 when, say, the email server or Elasticsearch is down. With Celery on, the worker still retries it. `"sync"` handlers still fail the request.
+- **Postgres's health check tries 30 times, not 5** (`docker-compose.yml`): a fresh database had sometimes not finished setting up within 10 seconds, so the first `make upd` after `make down` stopped with `db_pg … is unhealthy`.
+- **`AGENTS.md` Clause 13.1's note:** `gh pr checks` is handed over with the real PR number.
+- **`AGENTS.md` Clause 9.6(d):** every human-check command opens with a `# CHECK N.M: …` label, so pasted terminal output can be matched to its step, repeats included.
+- **`AGENTS.md` Clause 8.6's note:** `search=elasticsearch`, a second narrower form of the Docker test commands like `unit=`, which runs the search tests against Elasticsearch (Decision 13).
+- **`AGENTS.md` Clause 6.14, new:** make the invisible visible. What can't be seen gives no feedback, so the few out-of-sight parts that drive most of the complexity, design consequences or activity (the 80/20 Rule, now a defined term in Clause 1.1) come with a way for a person to look inside them, the lightest that works first.
+
 ## [0.21.2] - 2026-12-21: Search plan 11 and its user stories
 
 Documentation only: the plan and stories for search, committed before any of it is built (`AGENTS.md` Clause 13.3).

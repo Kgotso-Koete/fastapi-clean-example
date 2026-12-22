@@ -18,6 +18,9 @@ from app.base.core.common.authorization.permissions import (
     UserManagementContext,
 )
 from app.base.core.common.entities.types_ import UserId, UserRole
+from app.base.core.common.events.domain_event import DomainEvent
+from app.base.core.common.events.user_profile_updated import UserProfileUpdatedEvent
+from app.base.core.common.ports.event_dispatcher import EventDispatcher
 from app.base.core.common.sentinels import OMITTED, Omitted, apply_when_present
 from app.base.core.common.value_objects.description import Description
 from app.base.core.common.value_objects.email import Email
@@ -70,12 +73,14 @@ class UpdateUserProfile:
         utc_timer: UtcTimer,
         flusher: Flusher,
         transaction_manager: TransactionManager,
+        event_dispatcher: EventDispatcher,
     ) -> None:
         self._current_user_service = current_user_service
         self._user_tx_storage = user_tx_storage
         self._utc_timer = utc_timer
         self._flusher = flusher
         self._transaction_manager = transaction_manager
+        self._event_dispatcher = event_dispatcher
 
     async def execute(self, request: UpdateUserProfileRequest) -> UpdateUserProfileResponse:
         logger.info("Update user profile: started.")
@@ -132,11 +137,20 @@ class UpdateUserProfile:
         if changed:
             user.updated_at = self._utc_timer.now
 
-        # 6. Flush first, so a username/email/phone number another account
+        # 6. Tell the search index (docs/plans/11-search.md, Step 11; Decision 18), only if
+        #    something changed. Staged before the flush, as the dispatcher asks, so its outbox row
+        #    commits with the edit, or rolls back with it; dispatched after the commit.
+        events: list[DomainEvent] = (
+            [UserProfileUpdatedEvent(occurred_at=user.updated_at.value, user_id=user.id_)] if changed else []
+        )
+        await self._event_dispatcher.stage(events)
+
+        # 7. Flush first, so a username/email/phone number another account
         #    already has surfaces from SqlaFlusher as *AlreadyExistsError
         #    (409); then commit.
         await self._flusher.flush()
         await self._transaction_manager.commit()
+        await self._event_dispatcher.dispatch(events)
 
         logger.info("Update user profile: done.")
         return UpdateUserProfileResponse(

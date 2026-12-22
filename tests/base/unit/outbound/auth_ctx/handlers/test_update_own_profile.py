@@ -8,7 +8,10 @@ from app.base.core.commands.exceptions import (
     UsernameAlreadyExistsError,
 )
 from app.base.core.commands.ports.flusher import Flusher
+from app.base.core.common.events.domain_event import DomainEvent
+from app.base.core.common.events.user_profile_updated import UserProfileUpdatedEvent
 from app.base.core.common.exceptions import BaseError, BusinessTypeError
+from app.base.core.common.ports.event_dispatcher import EventDispatcher
 from app.base.core.common.sentinels import OMITTED, Omitted
 from app.base.core.common.value_objects.description import Description
 from app.base.core.common.value_objects.email import Email
@@ -62,6 +65,20 @@ class _FakeFlusher(Flusher):
             raise self._error
 
 
+class _FakeEventDispatcher(EventDispatcher):
+    """Keeps the events it was given to stage and to dispatch."""
+
+    def __init__(self) -> None:
+        self.staged: list[DomainEvent] = []
+        self.dispatched: list[DomainEvent] = []
+
+    async def stage(self, events: list[DomainEvent]) -> None:
+        self.staged.extend(events)
+
+    async def dispatch(self, events: list[DomainEvent]) -> None:
+        self.dispatched.extend(events)
+
+
 class _Harness:
     """peter-parker, logged in, with a description, last updated 30 days ago.
     Call set_known_password() for tests that re-authenticate."""
@@ -75,12 +92,14 @@ class _Harness:
         )
         self.user.description = Description(_DESCRIPTION)
         self.transaction_manager = FakeTransactionManager()
+        self.event_dispatcher = _FakeEventDispatcher()
         self.sut = UpdateOwnProfile(
             current_user_service=create_current_user_service(self.user),
             user_service=create_user_service(),
             utc_timer=FakeUtcTimer(UtcDatetime(NOW)),
             flusher=_FakeFlusher(flush_error),
             transaction_manager=self.transaction_manager,
+            event_dispatcher=self.event_dispatcher,
         )
 
     async def set_known_password(self) -> None:
@@ -95,6 +114,33 @@ class _Harness:
         assert self.user.description == Description(_DESCRIPTION)
         assert self.user.updated_at == _CREATED_AT
         assert self.transaction_manager.commit_call_count == 0
+        # Refused edits tell nobody: the search index has nothing to catch up on.
+        assert self.event_dispatcher.staged == []
+        assert self.event_dispatcher.dispatched == []
+
+
+@pytest.mark.story("SCH.D4.SY.J1.A1")
+async def test_an_edit_raises_user_profile_updated_with_my_id() -> None:
+    # Staged with the change and dispatched after it, as CreateUser does, so the search index's
+    # handler hears of it through the outbox (docs/plans/11-search.md, Step 11; Decision 18). Only
+    # the id: the handler reads the account as it is now (Decision 12).
+    h = _Harness()
+
+    await h.sut.execute(UpdateOwnProfileRequest(username="spider-man"))
+
+    expected = [UserProfileUpdatedEvent(occurred_at=NOW, user_id=h.user.id_)]
+    assert h.event_dispatcher.staged == expected
+    assert h.event_dispatcher.dispatched == expected
+
+
+@pytest.mark.story("SCH.D4.SY.J1.A1")
+async def test_an_edit_that_changes_nothing_raises_no_event() -> None:
+    h = _Harness()
+
+    await h.sut.execute(UpdateOwnProfileRequest())
+
+    assert h.event_dispatcher.staged == []
+    assert h.event_dispatcher.dispatched == []
 
 
 async def test_every_field_sent_is_changed() -> None:

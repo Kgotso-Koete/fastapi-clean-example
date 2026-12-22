@@ -31,6 +31,7 @@ from app.base.outbound.persistence_sqla.mappings.outbox_message import map_event
 from app.base.outbound.persistence_sqla.mappings.password_reset_token import map_password_reset_tokens_table
 from app.base.outbound.persistence_sqla.mappings.rate_limit_bucket import map_rate_limit_buckets_table
 from app.base.outbound.persistence_sqla.mappings.user import map_users_table
+from app.base.outbound.persistence_sqla.mappings.user_search_index import map_user_search_index
 from app.base.outbound.persistence_sqla.registry import mapper_registry
 
 
@@ -52,6 +53,8 @@ def map_tables(*, module_mappings: Sequence[Callable[[], None]]) -> None:
     # Description patched to save -- see mappings/composite/registry.py.
     patch_composite()
     map_users_table()
+    # Account search's GIN index on the users table (docs/plans/11-search.md, Step 3).
+    map_user_search_index()
     map_auth_sessions_table()
     map_event_outbox_table()
     map_api_keys_table()

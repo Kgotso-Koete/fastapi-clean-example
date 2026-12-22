@@ -10,6 +10,7 @@ from app.base.main.config.settings import (
     CelerySettings,
     CookieSettings,
     CsrfSettings,
+    ElasticsearchSettings,
     JwtSettings,
     MetricsSettings,
     PasswordHasherSettings,
@@ -17,6 +18,7 @@ from app.base.main.config.settings import (
     PostgresSettings,
     RateLimitSettings,
     RedisSettings,
+    SearchSettings,
     SecurityHeadersSettings,
     SessionSettings,
     SqlaSettings,
@@ -116,6 +118,14 @@ class OrganizationEnvConfig(BaseSettings, OrganizationSettings):
     model_config = _DEFAULT_CONFIG_DICT | SettingsConfigDict(env_prefix="ORGANIZATION_")
 
 
+class SearchEnvConfig(BaseSettings, SearchSettings):
+    model_config = _DEFAULT_CONFIG_DICT | SettingsConfigDict(env_prefix="SEARCH_")
+
+
+class ElasticsearchEnvConfig(BaseSettings, ElasticsearchSettings):
+    model_config = _DEFAULT_CONFIG_DICT | SettingsConfigDict(env_prefix="ELASTICSEARCH_")
+
+
 def load_app_settings() -> AppSettings:
     return _load_settings(AppEnvConfig)
 
@@ -187,3 +197,11 @@ def load_password_reset_settings() -> PasswordResetSettings:
 
 def load_organization_settings() -> OrganizationSettings:
     return _load_settings(OrganizationEnvConfig)
+
+
+def load_search_settings() -> SearchSettings:
+    return _load_settings(SearchEnvConfig)
+
+
+def load_elasticsearch_settings() -> ElasticsearchSettings:
+    return _load_settings(ElasticsearchEnvConfig)

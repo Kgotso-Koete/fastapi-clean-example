@@ -1,6 +1,6 @@
 # Working agreement between the Human Designer and the Agentic AI
 
-**Updated on:** 21 December 2026
+**Updated on:** 23 December 2026
 
 **Human Designer:** Kgotso Koete
 
@@ -57,6 +57,7 @@ The Parties therefore agree as follows.
 
 A capitalised term has the meaning given here, wherever it appears in this agreement.
 
+- **80/20 Rule**: the observation that a few causes, roughly a fifth, produce most of the effect, roughly four-fifths. Effort and attention go to those few first.
 - **Agentic AI**: the AI agent working with the Human Designer in a Session, whatever its tool, model or vendor.
 - **Approval**: the Human Designer's clear yes to a described Change or Operation, given before it happens.
 - **Article, Clause, Recital, Schedule**: a numbered or lettered part of this agreement.
@@ -655,6 +656,25 @@ Until the Human Designer decides that earlier material must survive a change of 
 > - Set by the Human Designer on 2026-12-20, from `HUMANS.md` sections 7, 9 and 11.
 > - This is what agile development means by iterating. Each version is a thin vertical slice: small in what it does, but finished to the quality Clause 6.8 asks for, with its tests and human checks.
 
+### 6.14 Make the invisible visible
+
+(a) What can't be seen gives no feedback. Without feedback, no one can tell whether a part works, what to fix, what to remove, what to change or what to redesign, and complexity grows unnoticed. Seeing a part is the first condition of judging it.
+
+(b) The parts of the Work Product that run or keep things out of a person's sight, and that drive most of its complexity, design consequences or activity, shall therefore come with a way for a person to look inside them, using means they already have. The rest need no window. This follows the 80/20 Rule: a few parts carry most of the weight, and a window on every part would cost more attention than it gives back.
+
+(c) When the Agentic AI says that something exists, runs or has changed out of sight, it shall give the means to see it, not only its word.
+
+(d) A window shows the thing itself, whole and readable (Clause 9.9), not a report about it.
+
+(e) A window is an addition like any other (Clause 7.1). The lightest one that shows the thing is preferred, and a heavy one is optional (Clause 6.7).
+
+> **Implementation Notes (this Project: software)**
+> - Set by the Human Designer on 2026-12-23. Their words: "making invisible things visible is an engineering problem of lack of feedback that things are working or not working or a view of processes that add complexity. Its hard to know what works, what to fix, what to remove, what to change, what to redesign etc if its invisible" (one word's spelling corrected for the spellchecker).
+> - **The 80/20 Rule in (b)** (set the same day): "Its not worth making all processes visible, only the 20% that drive 80% of complexity/design consequences/activity" (one word's spelling corrected). Here those are the stores and the work that moves between them: Postgres, the outbox, the Celery queue in Redis, the search indexes, logs and metrics. A single function's inner steps are not: its tests show them.
+> - **Each service has its dashboard,** in development only, opened by `make upd` when `OPEN_DASHBOARDS` names it, on its own port setting with a default: Adminer for Postgres, Redis Commander for Redis, Flower for Celery, Grafana with Loki and Prometheus for logs and metrics, Elasticvue for Elasticsearch.
+> - **Where a dashboard falls short, a command fills in.** For example, Adminer 4.8.1 shows an expression index as a blank row, and `SELECT indexname, indexdef FROM pg_indexes` shows it whole. A container's state comes from `make ps`, and a service's log from `make logs service=…`.
+> - **Lightest first:** a query or a `make` target before a new service. A new service is justified only when a person needs to browse, not just ask one question.
+
 ## Article 7. Build
 
 ### 7.1 Every addition must earn its place
@@ -865,6 +885,7 @@ Material that exists to support testing, including Prepared Material, is made di
 >   - `make test-docker unit=organizations`: only `tests/modules/organizations/`'s unit and infrastructure tests, in the throwaway Docker stack, and no migration tests
 >   - `make test-docker unit=base`: only `tests/base/`'s tests, including the whole-app suites (characterisation, sanity, smoke and migrations)
 >   - `make check unit=shared`: every linter, then only `tests/shared/`'s light tests
+> - **`search=elasticsearch`** (set 2026-12-23, `docs/plans/11-search.md` Decision 13) is a second narrower form of the two Docker commands, like `unit=`, not a fifth command. The throwaway stack also starts Elasticsearch, and only the `with_infra` test files with "search" in their name run, each answering through the Elasticsearch adapters; the migration tests are left out. Plain `make test-docker` never starts Elasticsearch and stays the end-of-plan-step command. A change to search also runs `make test-docker search=elasticsearch`. Any other value is refused before anything runs.
 > - **The agent's GREEN and end-of-plan-step commands are always the full ones,** without `unit=`. A unit's own tests can't show what its change breaks in another unit. For a GREEN, `make check`, never `make check unit=organizations`. At the end of a plan step, `make test-docker`, never `make test-docker unit=organizations`.
 > - **Disposable set-up, the problem:** a `with_infra` test needs Postgres, Redis and a worker. Plain `uv run pytest` on the computer has none of them, so it fails with connection errors that say nothing about the code. The tempting workaround is to start the development stack (`make upd`) and point the tests at it. But then the Human Designer has to manage ports, environment variables and a stack running alongside their other apps, and the tests empty the tables of the development database, the one holding the seed data the human checks rely on.
 > - **Disposable set-up, the rule:**
@@ -981,8 +1002,11 @@ Tests prove only what they were made to prove. Every Plan's Verification shall e
 
 (c) Every step shall carry what it needs and state the exact result to look for.
 
+(d) Every Operation in a Human Check shall carry a label, shown when it is carried out, that names its check and step. A copy of what the Human Designer saw can then be matched to the step that produced it without doubt, even when a step is carried out more than once.
+
 > **Implementation Notes (this Project: software)**
 > - The Human Designer's words: "No placeholder values, please; it makes life hard for no reason. No ambiguity."
+> - **Labels** (set 2026-12-22): every command block opens with its own comment line naming the check and step, such as `# CHECK 10.3: search golden after the recreate`. Pasted into the terminal, the label shows right before the command and its output, and bash runs nothing for a `#` line. A step repeated a known number of times is written out each time, each block with its own label (`# CHECK 10.1: reindex, first run`, `# CHECK 10.2: reindex, second run`). A wait of unknown length is one block whose label says to repeat it (`# CHECK 13.3: wait for Elasticsearch (repeat until healthy)`), so every repeat shows the same label. The Human Designer's words: "human check terminal commands should have comments/tags that show up in the terminal indicating which check number/sub-section they relate to, I want to be able to copy terminal output and send to you in the chat and there should be no ambiguity about which command output relates to which checks. You saw that some checks required me running a command several times."
 > - **Logins** are written out as their own command, with the real username and password, right before that user's first request. Never "log in as X first" without the command. Each check logs in every user it acts as, at its own start. Never rely on "logged in at check N": a login session expires after a few idle minutes (5 by default here), a human reading the checks takes longer, and a reused cookie fails with 401.
 > - **No `<id>`, `<username>` or similar.** A value only known at run time (such as a new row's id) is captured into a shell variable by the command that creates it, then reused as `$VARIABLE`.
 > - **No "re-run check N"** or "run it again": repeat the command in full.
@@ -1239,6 +1263,7 @@ A Delivery shall follow the Project's written procedure exactly, with nothing ad
 
 > **Implementation Notes (this Project: software)**
 > - When committing, pushing or opening a PR, give the README's Commit Protocol as written: branch, `git add`/`git commit`, push, `gh pr create`, wait for the CI checks, `gh pr merge --squash --delete-branch`. The README is the authority for the steps. No extra steps, elaborate heredoc bodies or inferred prerequisites.
+> - **`gh pr checks` carries the real PR number** (set 2026-12-21): the next number is the last merged PR's (the `(#NN)` ending the latest squash commit on `master`) plus one, written into the command, with a line to check it against the URL `gh pr create` prints. The Human Designer's words: "In future please give this command with the PR number gh pr checks".
 
 ### 13.2 A Delivery closes a whole Plan
 
