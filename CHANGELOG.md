@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.1] - 2026-12-23: File storage plan 12 and its user stories
+
+Documentation only: the plan and stories for file storage, committed before any of it is built (`AGENTS.md` Clause 13.3).
+
+### Added
+- **The file storage user stories,** `docs/plans/user-stories/12-file-storage-user-stories.md` (feature code `FIL`): 23 stories in 7 domains. A profile picture and an organization's images (the logo first), each an `images` field returned inside its owner's answer, private documents for users and organizations, a threat model with its abuse cases, files deleted with their owner, and one setting to choose the server's disk, AWS S3 or Cloudflare R2.
+
+### Changed
+- **`docs/plans/12-file-storage.md` is researched and rewritten** for the modular monolith and today's rules: a skateboard first (a user's own documents on disk, end to end), then the `images` field of users and organizations, organization documents, deletion with the owner, and S3 or R2. 26 decisions, each beside its source (the OWASP File Upload Cheat Sheet, the AWS S3, Cloudflare R2, Pillow and boto3 documentation, and the storage code of apptension/saas-boilerplate, Zulip and Mastodon). Six were the human maintainer's, including an `images` field on `User` and `Organization`, returned inside their own answers (Decision 26). The other five: build it now without Row-Level Security, a larger body limit for upload routes only, the storage adapters in `shared` with each owner's records beside the owner, every file kept byte for byte (no thumbnails, no re-saving) so nothing an uploader sent is lost, and one reusable `StoredFile` value object with one table per owner, so a later module (billing, say) attaches files the same way. The plan lists every stored and returned field of images and documents, including a `sha256` of the stored bytes.
+- **`AGENTS.md` Clause 10.2's note** names a second exception to Clause 10.1: the original author's `User` gains an `images` field, with its mapping, its loading and the own-profile answer, and nothing else.
+- **The roadmap's Row-Level Security item** says file storage is built before it too, by the human maintainer's decision; it is revisited in a few months.
+
 ## [0.22.0] - 2026-12-23: Search, on Postgres or Elasticsearch
 
 Everything in the search plan (`docs/plans/11-search.md`), built test-first: Steps 1 to 15, Decisions 16 to 25 added along the way. All 8 stories in `docs/plans/user-stories/11-search-user-stories.md` are built.
