@@ -1090,12 +1090,16 @@ Tests prove only what they were made to prove. Every Plan's Verification shall e
 An exception to Clause 10.1 shall be named and bounded in the Implementation Note below. It sets no precedent for any other Change.
 
 > **Implementation Notes (this Project: software)**
-> - **The one named exception: the modular monolith restructuring** (`docs/plans/16-modular-monolith.md`), the only time this codebase makes major changes to the original author's code. The Human Designer's words: "This is the only time I am giving us permission to break this rule." Within it:
+> - **The first named exception: the modular monolith restructuring** (`docs/plans/16-modular-monolith.md`), the only time this codebase makes major changes to the original author's code. The Human Designer's words: "This is the only time I am giving us permission to break this rule." Within it:
 >   - original-author files are *relocated* under one prefix, `src/app/base/`, with nothing below it changing. Only code added since (Organizations, Notifications' handlers and the email adapters) moved into `src/app/modules/` and `src/app/shared/`. Files move and import paths change. The moved code is never rewritten or "improved"
 >   - the composition code that names every piece by hand (the DI providers, the routers, the table mappings) may be changed so it builds the app from a registry of modules
 >   - any new code it needs is test-first (Clause 7.2). Only pure moves are exempt
 >   - every known behaviour is the same afterwards, and it starts from a clean codebase: everything committed, nothing half-done
 > - It is not a precedent for touching the original author's code more freely anywhere else, before or after.
+> - **The second named exception: an `images` field on the original author's `User`** (`docs/plans/12-file-storage.md`, Decision 26; the human maintainer, 2026-12-23), so a user's images are a field of the user, as an organization's are of the organization. Within it:
+>   - `User` gains an `images` list, its mapping gains the link that loads its rows from the new `user_images` table, its repository loads them with the user, and the own-profile answer gains `images`
+>   - nothing else of the original author's changes, and every change is test-first (Clause 7.2)
+> - Neither exception is a precedent for the other, or for any other change.
 
 ### 10.3 Keep each Change small
 
