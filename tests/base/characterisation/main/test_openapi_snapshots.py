@@ -39,7 +39,7 @@ from app.base.main.config.settings import (
 from app.base.main.run import make_app
 from app.base.main.run_public_api import make_public_api_app
 from app.modules.organizations.main.config.settings import OrganizationSettings
-from app.shared.main.config.settings import EmailSettings
+from app.shared.main.config.settings import EmailSettings, StorageSettings
 
 SNAPSHOT_DIR: Final[Path] = Path(__file__).parent / "openapi_snapshots"
 
@@ -78,6 +78,8 @@ def _make_served_app() -> FastAPI:
         alert_settings=AlertSettings(),
         organization_settings=OrganizationSettings(),
         rate_limit_settings=RateLimitSettings(),
+        # File storage (docs/plans/12-file-storage.md, Step 6).
+        storage_settings=StorageSettings(),
     )
     public_app = make_public_api_app(
         password_hasher_settings=_PASSWORD_HASHER,
@@ -88,6 +90,8 @@ def _make_served_app() -> FastAPI:
         # Decisions 61 and 62).
         rate_limit_settings=RateLimitSettings(),
         redis_settings=RedisSettings(),
+        # Where the profile picture's links point (docs/plans/12-file-storage.md, Decision 34).
+        storage_settings=StorageSettings(),
     )
     app.mount("/public", public_app)
     return app

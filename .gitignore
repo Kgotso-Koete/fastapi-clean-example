@@ -195,5 +195,6 @@ docs/plans/**/*.pdf
 
 .constraints.in
 .secrets
+.secrets.original
 CLAUDE.md
 pylock.toml

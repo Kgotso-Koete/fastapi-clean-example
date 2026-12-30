@@ -25,6 +25,7 @@ from tests.base.unit.core.commands.api_keys.factories import FakeTransactionMana
 from tests.base.unit.core.common.authorization.factories import create_current_user_service
 from tests.base.unit.core.common.services.factories import create_user, create_user_service
 from tests.base.unit.core.common.services.stubs import StubPasswordHasher
+from tests.base.unit.core.queries.test_own_profile_images import FakeFileLinks
 
 # Editing my own profile (docs/plans/user-stories/account-user-stories.md), which is also how a user
 # corrects their personal information under POPIA s24 (SEC.D5.US.J1.A2,
@@ -100,6 +101,8 @@ class _Harness:
             flusher=_FakeFlusher(flush_error),
             transaction_manager=self.transaction_manager,
             event_dispatcher=self.event_dispatcher,
+            # The images' links for the answer (docs/plans/12-file-storage.md, Decision 33).
+            file_links=FakeFileLinks(),
         )
 
     async def set_known_password(self) -> None:

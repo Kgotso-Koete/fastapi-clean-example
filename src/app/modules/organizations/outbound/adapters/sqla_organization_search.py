@@ -99,6 +99,9 @@ class SqlaOrganizationSearch(OrganizationSearch):
                     role=row.role,
                     member_count=row.member_count,
                     created_at=row.created_at,
+                    # Filled by SearchMyOrganizations from images_for (docs/plans/12-file-storage.md,
+                    # Decision 38).
+                    images=[],
                 )
                 for row in rows
             ],

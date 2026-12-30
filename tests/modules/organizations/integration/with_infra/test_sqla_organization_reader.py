@@ -1,4 +1,6 @@
+import hashlib
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import delete
@@ -7,11 +9,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.base.core.common.entities.types_ import UserId
 from app.base.core.common.services.user import UserService
 from app.base.core.common.value_objects.description import Description
+from app.base.core.common.value_objects.storage_key import StorageKey, StorageVisibility
+from app.base.core.common.value_objects.stored_file import StoredFile
+from app.base.core.common.value_objects.stored_file_name import StoredFileName
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
 from app.base.core.queries.query_support.offset_pagination import OffsetPaginationParams
 from app.base.core.queries.query_support.sorting import SortingOrder, SortingParams
 from app.base.outbound.persistence_sqla.mappings.user import users_table
 from app.modules.organizations.core.common.entities.organization import Organization, OrganizationId
+from app.modules.organizations.core.common.entities.organization_image import OrganizationImage, OrganizationImageId
 from app.modules.organizations.core.common.entities.organization_membership import (
     OrganizationMembership,
     OrganizationRole,
@@ -21,7 +27,9 @@ from app.modules.organizations.core.common.factories.organization_membership_id_
     create_organization_membership_id,
 )
 from app.modules.organizations.core.common.value_objects.organization_name import OrganizationName
+from app.modules.organizations.core.queries.ports.organization_reader import StoredOrganizationImageQm
 from app.modules.organizations.outbound.adapters.sqla_organization_reader import SqlaOrganizationReader
+from app.modules.organizations.outbound.adapters.sqla_organization_repository import SqlaOrganizationRepository
 from tests.base.integration.with_infra.factories import create_user
 
 # Mirrors test_sqla_api_key_reader.py: paginated lists with a total, sorting,
@@ -605,3 +613,86 @@ async def test_list_memberships_for_export_keeps_a_row_whose_inviter_was_deleted
     rows = await sut.list_memberships_for_export(caller, limit=50, offset=0)
 
     assert [(row["membership_id"], row["invited_by_username"]) for row in rows] == [(membership.id_, None)]
+
+
+# ---------------------------------------------------------------------------
+# images_for -- the images every organization answer carries
+# (docs/plans/12-file-storage.md, Step 8; Decision 38). The list and the two
+# search adapters read organizations without their images; the query use cases
+# then ask this one query for the images of the organizations they found.
+# ---------------------------------------------------------------------------
+
+
+async def _add_images(
+    it_session: AsyncSession, organization_id: OrganizationId, *colors: str
+) -> list[OrganizationImage]:
+    # Added through the organization itself, the only way into its `images` field, loaded fresh and
+    # under the lock as the upload use case does.
+    it_session.expunge_all()
+    organization = await SqlaOrganizationRepository(it_session).get_by_id(organization_id, for_update=True)
+    assert organization is not None
+    images = []
+    for color in colors:
+        content = f"the {color} image".encode()
+        image = OrganizationImage(
+            id_=OrganizationImageId(uuid4()),
+            stored_file=StoredFile(
+                storage_key=StorageKey.new(StorageVisibility.PUBLIC, f"organizations/{organization_id}/images", ".png"),
+                filename=StoredFileName(f"{color}.png"),
+                content_type="image/png",
+                size_bytes=len(content),
+                sha256=hashlib.sha256(content).hexdigest(),
+                width=512,
+                height=256,
+            ),
+            created_at=UtcDatetime(datetime(2026, 12, 26, 9, 0, tzinfo=UTC)),
+        )
+        organization.add_image(image, max_images=10)
+        images.append(image)
+    await it_session.commit()
+    return images
+
+
+@pytest.mark.asyncio
+@pytest.mark.story("FIL.D2.OM.J1.A2")
+async def test_images_for_returns_each_asked_organizations_images_in_position_order(
+    it_session: AsyncSession,
+    it_user_service: UserService,
+) -> None:
+    owner = await _persist_user(it_session, it_user_service)
+    avengers = await _persist_organization(it_session, created_by_user_id=owner, name="Avengers")
+    x_men = await _persist_organization(it_session, created_by_user_id=owner, name="X-Men")
+    no_images = await _persist_organization(it_session, created_by_user_id=owner, name="Midnight Suns")
+    not_asked = await _persist_organization(it_session, created_by_user_id=owner, name="Defenders")
+    blue, _, _ = await _add_images(it_session, avengers.id_, "blue", "green", "yellow")
+    await _add_images(it_session, x_men.id_, "red")
+    await _add_images(it_session, not_asked.id_, "purple")
+    sut = SqlaOrganizationReader(it_session)
+
+    result = await sut.images_for([avengers.id_, x_men.id_, no_images.id_])
+
+    # Keyed by organization; one without images has no entry, and one not asked for is never read.
+    assert set(result) == {avengers.id_, x_men.id_}
+    assert [image["filename"] for image in result[avengers.id_]] == ["blue.png", "green.png", "yellow.png"]
+    assert [image["filename"] for image in result[x_men.id_]] == ["red.png"]
+    # Every stored fact of the logo, its storage key included: the use case turns the key into the
+    # image's link (FileLinks) and never sends the key itself (Decision 9).
+    assert result[avengers.id_][0] == StoredOrganizationImageQm(
+        id=blue.id_,
+        storage_key=blue.stored_file.storage_key.value,
+        filename="blue.png",
+        content_type="image/png",
+        size_bytes=blue.stored_file.size_bytes,
+        sha256=blue.stored_file.sha256,
+        width=512,
+        height=256,
+        position=0,
+        created_at=blue.created_at.value,
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.story("FIL.D2.OM.J1.A2")
+async def test_images_for_no_organizations_is_empty(it_session: AsyncSession) -> None:
+    # An empty page of organizations asks for nothing, and gets nothing back.
+    assert await SqlaOrganizationReader(it_session).images_for([]) == {}

@@ -6,13 +6,18 @@ import pytest
 from fastapi import FastAPI
 
 from app.base.main.run_public_api import make_public_api_app
+from app.shared.main.config.settings import StorageSettings
 
 _STARTUP_TIMEOUT_S = 30
 
 
 @pytest.fixture
-def it_public_app() -> FastAPI:
-    return make_public_api_app()
+def it_public_app(it_storage_settings: StorageSettings) -> FastAPI:
+    # The same storage settings as the web app's it_app (base's with_infra conftest): files on the
+    # test's own disk folder. Without them the public API read STORAGE_* from .env, so its picture
+    # links followed whatever backend the developer's .secrets named (docs/plans/12-file-storage.md:
+    # with .secrets on R2, a full run's public list showed R2 links while the web app showed /files/).
+    return make_public_api_app(storage_settings=it_storage_settings)
 
 
 @pytest.fixture

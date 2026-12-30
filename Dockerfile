@@ -38,6 +38,9 @@ RUN groupadd -r runner
 RUN useradd -r -g runner -m -s /usr/sbin/nologin runner
 RUN chown -R runner:root /code
 RUN chmod -R g=u /code
+# Stored files' folder, runner's, for the file_storage volume: Docker fills a new volume from this
+# folder, ownership included (docs/plans/12-file-storage.md, Decision 42).
+RUN mkdir -p /srv/storage && chown runner:root /srv/storage
 
 USER runner
 

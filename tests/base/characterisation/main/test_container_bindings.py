@@ -25,6 +25,8 @@ from starlette.requests import Request
 from app.base.core.commands.activate_user import ActivateUser
 from app.base.core.commands.create_user import CreateUser
 from app.base.core.commands.deactivate_user import DeactivateUser
+from app.base.core.commands.delete_my_document import DeleteMyDocument
+from app.base.core.commands.delete_my_image import DeleteMyImage
 from app.base.core.commands.grant_admin import GrantAdmin
 from app.base.core.commands.issue_api_key import IssueApiKey
 from app.base.core.commands.notifying_set_user_password import NotifyingSetUserPassword
@@ -34,6 +36,7 @@ from app.base.core.commands.ports.flusher import Flusher
 from app.base.core.commands.ports.outbox_repository import OutboxRepository
 from app.base.core.commands.ports.search_index_rebuilder import SearchIndexRebuilders
 from app.base.core.commands.ports.transaction_manager import TransactionManager
+from app.base.core.commands.ports.user_document_repository import UserDocumentRepository
 from app.base.core.commands.ports.user_tx_storage import UserTxStorage
 from app.base.core.commands.ports.utc_timer import UtcTimer
 from app.base.core.commands.rebuild_search_indexes import RebuildSearchIndexes
@@ -41,10 +44,13 @@ from app.base.core.commands.revoke_admin import RevokeAdmin
 from app.base.core.commands.revoke_api_key import RevokeApiKey
 from app.base.core.commands.set_user_password import SetUserPassword
 from app.base.core.commands.update_user_profile import UpdateUserProfile
+from app.base.core.commands.upload_my_document import UploadMyDocument
+from app.base.core.commands.upload_my_image import UploadMyImage
 from app.base.core.common.authorization.current_user_service import CurrentUserService
 from app.base.core.common.authorization.ports import AuthzUserFinder
 from app.base.core.common.events.account_deleted import AccountDeletedEvent
 from app.base.core.common.events.domain_event import DomainEvent
+from app.base.core.common.events.handlers.delete_account_files import DeleteAccountFiles
 from app.base.core.common.events.handlers.sync_account_search_index import SyncAccountSearchIndex
 from app.base.core.common.events.password_changed import PasswordChangedEvent
 from app.base.core.common.events.password_reset_requested import PasswordResetRequestedEvent
@@ -57,15 +63,22 @@ from app.base.core.common.ports.api_key_hasher import ApiKeyHasher
 from app.base.core.common.ports.email_sender import EmailSender
 from app.base.core.common.ports.event_dispatcher import EventDispatcher
 from app.base.core.common.ports.event_handler import EventHandler
+from app.base.core.common.ports.file_inspector import FileInspector
+from app.base.core.common.ports.file_links import FileLinks
+from app.base.core.common.ports.file_storage import FileStorage
 from app.base.core.common.ports.identity_provider import IdentityProvider
 from app.base.core.common.ports.password_hasher import PasswordHasher
+from app.base.core.common.ports.public_file_reader import PublicFileReader
 from app.base.core.common.ports.user_finder import UserFinder
 from app.base.core.common.services.user import UserService
+from app.base.core.queries.download_my_document import DownloadMyDocument
 from app.base.core.queries.get_api_key_usage_stats import GetApiKeyUsageStats
 from app.base.core.queries.get_own_profile import GetOwnProfile
 from app.base.core.queries.list_api_keys import ListApiKeys
+from app.base.core.queries.list_my_documents import ListMyDocuments
 from app.base.core.queries.list_users import ListUsers
 from app.base.core.queries.ports.api_key_reader import ApiKeyReader
+from app.base.core.queries.ports.user_document_reader import UserDocumentReader
 from app.base.core.queries.ports.user_reader import UserReader
 from app.base.core.queries.ports.user_search import UserSearch
 from app.base.core.queries.search_users import SearchUsers
@@ -108,6 +121,8 @@ from app.base.outbound.adapters.sqla_api_key_repository import SqlaApiKeyReposit
 from app.base.outbound.adapters.sqla_flusher import SqlaFlusher
 from app.base.outbound.adapters.sqla_outbox_repository import SqlaOutboxRepository
 from app.base.outbound.adapters.sqla_transaction_manager import SqlaTransactionManager
+from app.base.outbound.adapters.sqla_user_document_reader import SqlaUserDocumentReader
+from app.base.outbound.adapters.sqla_user_document_repository import SqlaUserDocumentRepository
 from app.base.outbound.adapters.sqla_user_finder import SqlaUserFinder
 from app.base.outbound.adapters.sqla_user_reader import SqlaUserReader
 from app.base.outbound.adapters.sqla_user_search import SqlaUserSearch
@@ -143,13 +158,22 @@ from app.modules.organizations.core.commands.change_organization_member_role imp
 from app.modules.organizations.core.commands.create_organization import CreateOrganization
 from app.modules.organizations.core.commands.decline_organization_invitation import DeclineOrganizationInvitation
 from app.modules.organizations.core.commands.delete_organization import DeleteOrganization
+from app.modules.organizations.core.commands.delete_organization_document import DeleteOrganizationDocument
+from app.modules.organizations.core.commands.delete_organization_image import DeleteOrganizationImage
 from app.modules.organizations.core.commands.invite_organization_member import InviteOrganizationMember
+from app.modules.organizations.core.commands.ports.organization_document_repository import (
+    OrganizationDocumentRepository,
+)
 from app.modules.organizations.core.commands.ports.organization_repository import OrganizationRepository
 from app.modules.organizations.core.commands.remove_organization_member import RemoveOrganizationMember
+from app.modules.organizations.core.commands.reorder_organization_images import ReorderOrganizationImages
 from app.modules.organizations.core.commands.request_membership_export_email import RequestMembershipExportEmail
 from app.modules.organizations.core.commands.update_organization import UpdateOrganization
+from app.modules.organizations.core.commands.upload_organization_document import UploadOrganizationDocument
+from app.modules.organizations.core.commands.upload_organization_image import UploadOrganizationImage
 from app.modules.organizations.core.common.authorization.current_organization_service import CurrentOrganizationService
 from app.modules.organizations.core.common.authorization.organization_ports import MembershipChecker
+from app.modules.organizations.core.common.events.handlers.delete_organization_files import DeleteOrganizationFiles
 from app.modules.organizations.core.common.events.handlers.email_membership_export import EmailMembershipExport
 from app.modules.organizations.core.common.events.handlers.sync_organization_search_index import (
     SyncOrganizationSearchIndex,
@@ -163,10 +187,13 @@ from app.modules.organizations.core.common.events.organization_invitation_create
 from app.modules.organizations.core.common.events.organization_updated import OrganizationUpdatedEvent
 from app.modules.organizations.core.common.ports.membership_export_reader import MembershipExportReader
 from app.modules.organizations.core.common.ports.organization_search_index import OrganizationSearchIndex
+from app.modules.organizations.core.queries.download_organization_document import DownloadOrganizationDocument
 from app.modules.organizations.core.queries.export_my_memberships import ExportMyMemberships
 from app.modules.organizations.core.queries.list_my_invitations import ListMyInvitations
 from app.modules.organizations.core.queries.list_my_organizations import ListMyOrganizations
+from app.modules.organizations.core.queries.list_organization_documents import ListOrganizationDocuments
 from app.modules.organizations.core.queries.list_organization_members import ListOrganizationMembers
+from app.modules.organizations.core.queries.ports.organization_document_reader import OrganizationDocumentReader
 from app.modules.organizations.core.queries.ports.organization_reader import OrganizationReader
 from app.modules.organizations.core.queries.ports.organization_search import OrganizationSearch
 from app.modules.organizations.core.queries.search_my_organizations import SearchMyOrganizations
@@ -181,11 +208,19 @@ from app.modules.organizations.outbound.adapters.sqla_account_deletion_participa
     SqlaAccountDeletionParticipant,
 )
 from app.modules.organizations.outbound.adapters.sqla_membership_checker import SqlaMembershipChecker
+from app.modules.organizations.outbound.adapters.sqla_organization_document_reader import (
+    SqlaOrganizationDocumentReader,
+)
+from app.modules.organizations.outbound.adapters.sqla_organization_document_repository import (
+    SqlaOrganizationDocumentRepository,
+)
 from app.modules.organizations.outbound.adapters.sqla_organization_reader import SqlaOrganizationReader
 from app.modules.organizations.outbound.adapters.sqla_organization_repository import SqlaOrganizationRepository
 from app.modules.organizations.outbound.adapters.sqla_organization_search import SqlaOrganizationSearch
-from app.shared.main.config.settings import EmailSettings
+from app.shared.main.config.settings import EmailSettings, StorageSettings
 from app.shared.outbound.adapters.console_email_sender import ConsoleEmailSender
+from app.shared.outbound.adapters.local_disk_file_storage import LocalDiskFileStorage
+from app.shared.outbound.adapters.pillow_file_inspector import PillowFileInspector
 from app.shared.outbound.adapters.smtp_email_sender import SmtpEmailSender
 
 # The four processes this codebase runs, each with its own container (plan 8).
@@ -227,6 +262,8 @@ def _make_container(entrypoint: Entrypoint, email_settings: EmailSettings) -> As
                     # Search, added deliberately by docs/plans/11-search.md, Steps 8 and 10.
                     SearchSettings: SearchSettings(),
                     ElasticsearchSettings: ElasticsearchSettings(),
+                    # File storage, added deliberately by docs/plans/12-file-storage.md, Step 6.
+                    StorageSettings: StorageSettings(),
                 },
             )
         case "public_api":
@@ -241,6 +278,9 @@ def _make_container(entrypoint: Entrypoint, email_settings: EmailSettings) -> As
                     # are kept (docs/plans/17-security.md, Decisions 61 and 62).
                     RateLimitSettings: RateLimitSettings(),
                     RedisSettings: RedisSettings(),
+                    # Where stored files' links point, for the profile's picture, added deliberately
+                    # by docs/plans/12-file-storage.md, Decision 34.
+                    StorageSettings: StorageSettings(),
                 },
             )
         case "cli":
@@ -276,6 +316,9 @@ def _make_container(entrypoint: Entrypoint, email_settings: EmailSettings) -> As
                     # index handlers run in the worker when Celery is on.
                     SearchSettings: SearchSettings(),
                     ElasticsearchSettings: ElasticsearchSettings(),
+                    # File storage, added deliberately by docs/plans/12-file-storage.md, Step 10:
+                    # a deleted owner's files are deleted here when Celery is on.
+                    StorageSettings: StorageSettings(),
                 },
             )
 
@@ -386,6 +429,37 @@ BINDINGS: list[tuple[Entrypoint, type[Any], type[Any]]] = [
     ("web", ChangePassword, ChangePassword),
     ("web", LogOut, LogOut),
     ("web", UpdateOwnProfile, UpdateOwnProfile),
+    # A user's private documents, added deliberately by docs/plans/12-file-storage.md, Step 6: the
+    # disk adapter by default, the Pillow inspector, and the documents' adapters and use cases.
+    ("web", FileStorage, LocalDiskFileStorage),
+    ("web", FileInspector, PillowFileInspector),
+    ("web", UserDocumentRepository, SqlaUserDocumentRepository),
+    ("web", UserDocumentReader, SqlaUserDocumentReader),
+    ("web", UploadMyDocument, UploadMyDocument),
+    ("web", DeleteMyDocument, DeleteMyDocument),
+    ("web", ListMyDocuments, ListMyDocuments),
+    ("web", DownloadMyDocument, DownloadMyDocument),
+    # The read-only image links (docs/plans/12-file-storage.md, Decision 34): the disk adapter.
+    ("web", FileLinks, LocalDiskFileStorage),
+    # My profile picture's use cases (Step 7).
+    ("web", UploadMyImage, UploadMyImage),
+    ("web", DeleteMyImage, DeleteMyImage),
+    # The /files/ route's public-only reader (Decision 35): the disk adapter.
+    ("web", PublicFileReader, LocalDiskFileStorage),
+    # An organization's images (Step 8): the three use cases, Organizations' provider.
+    ("web", UploadOrganizationImage, UploadOrganizationImage),
+    ("web", ReorderOrganizationImages, ReorderOrganizationImages),
+    ("web", DeleteOrganizationImage, DeleteOrganizationImage),
+    # An organization's documents (Step 9): their adapters and four use cases, Organizations' provider.
+    ("web", OrganizationDocumentRepository, SqlaOrganizationDocumentRepository),
+    ("web", OrganizationDocumentReader, SqlaOrganizationDocumentReader),
+    ("web", UploadOrganizationDocument, UploadOrganizationDocument),
+    ("web", DeleteOrganizationDocument, DeleteOrganizationDocument),
+    ("web", ListOrganizationDocuments, ListOrganizationDocuments),
+    ("web", DownloadOrganizationDocument, DownloadOrganizationDocument),
+    # Files leave with their owner (Step 10): the two handlers, inline here when Celery is off.
+    ("web", DeleteAccountFiles, DeleteAccountFiles),
+    ("web", DeleteOrganizationFiles, DeleteOrganizationFiles),
     # The public API: PublicApiProvider (src/app/base/main/ioc/public_api.py).
     ("public_api", PasswordHasher, BcryptPasswordHasher),
     ("public_api", IdentityProvider, ApiKeyIdentityProvider),
@@ -407,6 +481,9 @@ BINDINGS: list[tuple[Entrypoint, type[Any], type[Any]]] = [
     ("public_api", ListApiKeys, ListApiKeys),
     ("public_api", GetApiKeyUsageStats, GetApiKeyUsageStats),
     ("public_api", GetOwnProfile, GetOwnProfile),
+    # The profile's picture links, and nothing more of file storage (Decision 34; FileStorage stays
+    # absent below).
+    ("public_api", FileLinks, LocalDiskFileStorage),
     ("public_api", ListMyOrganizations, ListMyOrganizations),
     ("public_api", ListOrganizationMembers, ListOrganizationMembers),
     # The CLI: CliProvider (src/app/base/main/cli/provider.py).
@@ -462,6 +539,11 @@ BINDINGS: list[tuple[Entrypoint, type[Any], type[Any]]] = [
     ("worker", SyncAccountSearchIndex, SyncAccountSearchIndex),
     ("worker", OrganizationSearchIndex, PostgresOrganizationSearchIndex),
     ("worker", SyncOrganizationSearchIndex, SyncOrganizationSearchIndex),
+    # Files leave with their owner when Celery is on (docs/plans/12-file-storage.md, Step 10): the
+    # two handlers, and the disk adapter they delete through.
+    ("worker", DeleteAccountFiles, DeleteAccountFiles),
+    ("worker", DeleteOrganizationFiles, DeleteOrganizationFiles),
+    ("worker", FileStorage, LocalDiskFileStorage),
 ]
 
 # (entrypoint, what must not be resolvable there); the reasons are in the comments.
@@ -478,6 +560,17 @@ ABSENT: list[tuple[Entrypoint, type[Any]]] = [
     ("public_api", RequestMembershipExportEmail),
     # Deleting an account needs the session's password, never an API key (Step 5d; AGENTS.md 3.5).
     ("public_api", DeleteMyAccount),
+    # Files are private API only (docs/plans/12-file-storage.md, "Who may do what").
+    ("public_api", FileStorage),
+    ("public_api", UploadMyDocument),
+    ("public_api", UploadMyImage),
+    # The /files/ route is the web app's only (Decision 35).
+    ("public_api", PublicFileReader),
+    # Organization image writes, like every organization write, stay off the public API.
+    ("public_api", UploadOrganizationImage),
+    # So do an organization's documents, reads included: files are private API only (Step 9).
+    ("public_api", UploadOrganizationDocument),
+    ("public_api", DownloadOrganizationDocument),
     # The CLI manages users only, and subscribes only the welcome email.
     ("cli", OrganizationRepository),
     ("cli", SendOrganizationInvitationEmail),
@@ -550,13 +643,14 @@ SUBSCRIPTIONS: list[tuple[Entrypoint, list[tuple[type[DomainEvent], list[type[Ev
             # (docs/plans/11-search.md, Step 11; Decision 19): the account index is kept in step.
             (UserRegisteredEvent, [SyncAccountSearchIndex, SendWelcomeEmail]),
             (UserProfileUpdatedEvent, [SyncAccountSearchIndex]),
-            (AccountDeletedEvent, [SyncAccountSearchIndex, SendAccountDeletedEmail]),
+            # A deleted account's files leave storage too (docs/plans/12-file-storage.md, Step 10).
+            (AccountDeletedEvent, [SyncAccountSearchIndex, DeleteAccountFiles, SendAccountDeletedEmail]),
             # Organizations is registered before Notifications, so its subscriptions come next
             # (docs/plans/17-security.md, Step 5b-5), the organization index's among them.
             (MembershipExportRequestedEvent, [EmailMembershipExport]),
             (OrganizationCreatedEvent, [SyncOrganizationSearchIndex]),
             (OrganizationUpdatedEvent, [SyncOrganizationSearchIndex]),
-            (OrganizationDeletedEvent, [SyncOrganizationSearchIndex]),
+            (OrganizationDeletedEvent, [SyncOrganizationSearchIndex, DeleteOrganizationFiles]),
             (OrganizationInvitationCreatedEvent, [SendOrganizationInvitationEmail]),
             (PasswordResetRequestedEvent, [SendPasswordResetEmail]),
             (PasswordChangedEvent, [SendPasswordChangedEmail]),

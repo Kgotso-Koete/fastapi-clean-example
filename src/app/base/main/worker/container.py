@@ -7,6 +7,7 @@ from app.base.main.config.loader import (
     load_postgres_settings,
     load_search_settings,
     load_sqla_settings,
+    load_storage_settings,
 )
 from app.base.main.config.settings import (
     ElasticsearchSettings,
@@ -16,7 +17,7 @@ from app.base.main.config.settings import (
     SqlaSettings,
 )
 from app.base.main.worker.provider import get_worker_providers
-from app.shared.main.config.settings import EmailSettings
+from app.shared.main.config.settings import EmailSettings, StorageSettings
 
 # The one Dishka container for this worker *process* -- built once (via
 # build_worker_container(), called from worker_process_init) and read many
@@ -44,6 +45,9 @@ def build_worker_container() -> AsyncContainer:
             # The search index handlers run here when Celery is on (docs/plans/11-search.md, Step 11).
             SearchSettings: load_search_settings(),
             ElasticsearchSettings: load_elasticsearch_settings(),
+            # Where files are stored, so an owner's files can be deleted here when Celery is on
+            # (docs/plans/12-file-storage.md, Step 10; Decision 18).
+            StorageSettings: load_storage_settings(),
         },
     )
     return _container

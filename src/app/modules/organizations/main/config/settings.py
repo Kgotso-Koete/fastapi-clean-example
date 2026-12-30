@@ -14,3 +14,6 @@ class OrganizationSettings(BaseModel):
     # zero-day invitation would already be expired the moment it's sent.
     # Defaults to 7 so no deployment ever gets invitations that never expire.
     INVITATION_TTL_DAYS: int = Field(ge=1, default=7)
+    # How many images an organization may hold (docs/plans/12-file-storage.md, Decisions 5 and 37):
+    # Organizations' own rule, so its own setting. One more is refused with 409.
+    IMAGES_MAX: int = 10

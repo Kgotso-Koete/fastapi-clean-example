@@ -5,6 +5,40 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0] - 2026-12-30: File storage, on disk, AWS S3 or Cloudflare R2
+
+Everything in the file storage plan (`docs/plans/12-file-storage.md`), built test-first: Steps 1 to 13, Decisions 28 to 42 added along the way. All 23 stories in `docs/plans/user-stories/12-file-storage-user-stories.md` are built.
+
+### Added
+- **A profile picture,** `POST` and `DELETE /api/v1/account/images/…`: at most one, in the user's own profile answer as `images` (on the cookie app and `/public`), on the original author's `User` by the human maintainer's exception (`AGENTS.md` Clause 10.2).
+- **An organization's images,** `POST`, `PUT …/order/` and `DELETE /api/v1/organizations/{id}/images/…`: up to 10, the first being the logo, added, reordered and deleted by an Owner or Admin, and in every answer that returns the organization (its list, search, create and update, and `/public`).
+- **Private documents,** for a user (`/api/v1/account/documents/…`) and for an organization (`/api/v1/organizations/{id}/documents/…`, an Owner or Admin uploads and deletes, every member lists and downloads): PDFs and pictures, at most 10 per owner, each download checked when it's asked for and sent as an attachment with `nosniff`. Another user's or organization's document is `404`.
+- **Every file checked by its content and kept byte for byte:** JPEG, PNG and WebP pictures (and PDFs for documents), read by Pillow, an image over 33,177,600 pixels refused before it's decoded, and a random storage key, never the sent name. Size and count limits are settings (`STORAGE_*`): `413` over a size, `409` over a count.
+- **One `FileStorage` port, one setting that names the provider** (`STORAGE_BACKEND=local`, `aws`, `r2` or `s3-compatible`, Decision 41): a folder on the server by default (public pictures served at `GET /files/…`), or AWS S3, Cloudflare R2 or another S3 service through one boto3 adapter, two buckets, and a `307` to a 60-second download link. A missing bucket, address, key or needed endpoint, or an endpoint given to `aws`, stops start-up, naming the setting and never its value.
+- **Files on disk live on a named Docker volume,** `file_storage`, at `/srv/storage` in `app` and `worker` (Decision 42): the containers' user can't write the mounted project folder, so the default backend couldn't store a file in Docker. Found by simulating the human checks.
+- **AWS download links name the bucket's region in their host** (cycle 12e), so buckets in regions launched after March 2019, such as Cape Town, work: boto3's default global address answered `400` there. Found on a real `af-south-1` bucket.
+- **Files deleted with their owner,** through the outbox: deleting an account or an organization deletes its files in both places.
+- **An optional LocalStack for trying S3 in development** (`LOCALSTACK_ENABLED=true` and a `LOCALSTACK_AUTH_TOKEN` in `.secrets`): `localstack/localstack:2026.12.2` in the `localstack` profile, its two buckets made at start-up, download links checked like AWS's, and the app's S3 settings pointed at it by `make upd`. Development only; LocalStack's free plan is non-commercial (Decisions 39 and 40).
+- **Seed data:** tony-stark's picture, natasha-romanoff's private PDF, the Avengers' three images and their charter PDF.
+- **Four tables, one migration each:** `user_documents`, `user_images`, `organization_images` and `organization_documents`, sharing one `StoredFile` mapping helper.
+- **A wiki page on file storage,** `docs/wiki/content/infrastructure-services/file-storage.md`, with step-by-step set-up of AWS S3 and Cloudflare R2 buckets, a least-privilege AWS user and an R2 token, where each secret is shown only once, and how to choose a region or location.
+
+### Changed
+- **Dependencies:** FastAPI 0.142.2 to 0.168.4, for its per-route body limit (Decision 28); `pillow==13.0.0`, `python-multipart==0.0.37` and `boto3==1.45.8` added, and `moto[s3]==5.2.7` for development.
+- **Only upload routes accept a body over 1 MiB** (Decisions 2 and 29): each upload route carries its own limit, and plan 17's front-door guard is raised to the largest. A write without its CSRF token is now refused (`403`) before any route reads its body (Decision 31).
+- **A body refused by a route's limit no longer sends an alert email** (Decision 32): `GlobalExceptionMiddleware` passes Starlette's "413 already sent" signal on.
+- **The worker's health check waits 30 seconds, not 15** (Decision 30): a healthy worker took about 16.
+- **`env.example` lists every setting the app reads,** each with its default, names the options of each setting that takes only certain values, and opens with what goes in `.secrets`. 21 were missing: `SESSION_TTL_MIN`, `STORAGE_S3_ACCESS_KEY_ID`, `STORAGE_S3_SECRET_ACCESS_KEY` and `LOCALSTACK_AUTH_TOKEN` (named only in comments), and 17 code defaults, mostly the original author's (`APP_VERSION`, `APP_ROOT_PATH`, `APP_DEBUG_MODE`, `JWT_ALGORITHM`, `COOKIE_NAME`, `COOKIE_PATH`, `COOKIE_HTTPONLY`, `COOKIE_SAMESITE`, `SESSION_REFRESH_THRESHOLD_RATIO`, `PASSWORD_WORK_FACTOR`, `PASSWORD_MAX_THREADS`, `PASSWORD_SEMAPHORE_WAIT_TIMEOUT_S` and the five `SQLA_*`). Each value is the code's default, so nothing behaves differently.
+- **The privacy wiki page** lists object storage as an outside service that receives personal information, with `STORAGE_BACKEND=aws`, `r2` or `s3-compatible`.
+- **`AGENTS.md` Clause 8.6's note:** the full `make test-docker` runs only for core infrastructure or as the last run before a plan's human checks; each cycle runs its own integration files, and a module change its module's folder (2026-12-24, restated 2026-12-25).
+- **`AGENTS.md` Clause 4.8's note:** on autopilot the agent may run `ls` and `find` itself, read-only.
+- **`AGENTS.md` Clause 8.6 shows the whole ladder,** from the failing test to the human checks, with the agent's simulated human checks (correctness, cost and relevance) as the rung before them (2026-12-30).
+- **`AGENTS.md` Clause 8.6(d): before the human checks, the agent also runs every check the commit's own hooks will run, spelling among them** (here the `typos` hook), so none is first met when the human commits; Clause 4.8's note lets it run `typos` on autopilot (2026-12-30).
+- **`AGENTS.md` Clause 13.3(a) gives its reason:** the first commit, the stories and the plan, fixes the design goal every later build and test is measured against, and any change to it shows in the plan's diff (2026-12-30).
+- **`AGENTS.md` Clause 6.10's note names use cases for whose thing they act on:** no possessive when only one kind exists (`log_in`), "my" when another owner exists (`upload_my_document`), not "own" in new code; the two existing "own" use cases keep their names. The Identity module's roadmap item (and the README's checklist) now says its use cases go in `account/` and `admin/` folders (2026-12-30).
+- **`AGENTS.md` Clause 9.10, new:** the agent carries out every human check itself, exactly as written, before handing them over; fixes what differs; checks that each one proves a story and shows what tests can't, removing checks and steps that show nothing new; and records the runs in the plan (2026-12-29, relevance added 2026-12-30).
+- Before v1.0.0 no file is kept across an upgrade (`AGENTS.md` Clause 6.12): `make down` empties the database but leaves the `file_storage` volume, so earlier files stay there with no row.
+
 ## [0.22.1] - 2026-12-23: File storage plan 12 and its user stories
 
 Documentation only: the plan and stories for file storage, committed before any of it is built (`AGENTS.md` Clause 13.3).

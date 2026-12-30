@@ -27,8 +27,16 @@ TODAYS_MAPPED_TABLES = {
     "rate_limit_buckets": "RateLimitBucket",
     # The password-reset tokens, added deliberately by docs/plans/17-security.md, Step 4b.
     "password_reset_tokens": "PasswordResetToken",
+    # A user's private documents, added deliberately by docs/plans/12-file-storage.md, Step 6.
+    "user_documents": "UserDocument",
+    # A user's images, added deliberately by docs/plans/12-file-storage.md, Step 7.
+    "user_images": "UserImage",
     "organizations": "Organization",
     "organization_memberships": "OrganizationMembership",
+    # An organization's images, added deliberately by docs/plans/12-file-storage.md, Step 8.
+    "organization_images": "OrganizationImage",
+    # An organization's documents, added deliberately by docs/plans/12-file-storage.md, Step 9.
+    "organization_documents": "OrganizationDocument",
 }
 
 

@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 import pytest
 
 from app.base.core.common.entities.user import User
@@ -10,7 +12,13 @@ from app.modules.organizations.core.queries.list_my_organizations import (
 from app.modules.organizations.core.queries.ports.organization_reader import ListMyOrganizationsQm
 from tests.base.unit.core.common.authorization.factories import create_current_user_service
 from tests.base.unit.core.common.services.factories import create_user
-from tests.modules.organizations.unit.core.queries.organization_factories import FakeOrganizationReader
+from tests.modules.organizations.unit.core.queries.organization_factories import (
+    FakeFileLinks,
+    FakeOrganizationReader,
+    found_organization,
+    shown_image,
+    stored_image,
+)
 
 # The user story these tests prove (docs/plans/user-stories/9-organizations-user-stories.md),
 # counted per story by tests/conftest.py.
@@ -41,6 +49,7 @@ def _sut(reader: FakeOrganizationReader, caller: User | None = None) -> ListMyOr
     return ListMyOrganizations(
         current_user_service=create_current_user_service(caller or create_user()),
         organization_reader=reader,
+        file_links=FakeFileLinks(),
     )
 
 
@@ -75,3 +84,32 @@ async def test_returns_the_readers_result_unchanged() -> None:
     reader = FakeOrganizationReader(organizations=expected)
 
     assert await _sut(reader).execute(_request()) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.story("FIL.D2.OM.J1.A2")
+async def test_each_organization_shows_its_images_in_order_with_their_links() -> None:
+    # docs/plans/12-file-storage.md, Decision 38: the reader finds the page, then one images_for
+    # read for the whole page; each storage key becomes a link, and the key itself is never shown.
+    avengers_id, x_men_id = uuid4(), uuid4()
+    blue, green = stored_image(avengers_id, "blue", 0), stored_image(avengers_id, "green", 1)
+    reader = FakeOrganizationReader(
+        organizations=ListMyOrganizationsQm(
+            organizations=[found_organization(avengers_id, "Avengers"), found_organization(x_men_id, "X-Men")],
+            total=2,
+            limit=20,
+            offset=0,
+        ),
+        images={avengers_id: [blue, green]},
+    )
+
+    result = await _sut(reader).execute(_request())
+
+    assert reader.images_for_calls == [[avengers_id, x_men_id]]
+    assert result["organizations"][0] == {
+        **found_organization(avengers_id, "Avengers"),
+        "images": [shown_image(blue), shown_image(green)],
+    }
+    # An organization without images shows an empty list, never a missing field.
+    assert result["organizations"][1]["images"] == []
+    assert (result["total"], result["limit"], result["offset"]) == (2, 20, 0)

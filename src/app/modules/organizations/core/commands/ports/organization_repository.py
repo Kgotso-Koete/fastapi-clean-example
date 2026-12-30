@@ -16,7 +16,13 @@ class OrganizationRepository(Protocol):
     def add(self, organization: Organization) -> None: ...
 
     @abstractmethod
-    async def get_by_id(self, organization_id: OrganizationId) -> Organization | None: ...
+    async def get_by_id(self, organization_id: OrganizationId, *, for_update: bool = False) -> Organization | None:
+        """
+        The organization, with its images, or None. `for_update=True` locks its row until the
+        commit (SELECT ... FOR UPDATE), as base's AuthzUserFinder.get_by_id does for a user, so two
+        changes to its `images` at once wait their turn (docs/plans/12-file-storage.md, Decision 26).
+        """
+        ...
 
     @abstractmethod
     async def delete(self, organization: Organization) -> None:

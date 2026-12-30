@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, status
 from fastapi.security import APIKeyCookie
 
 from app.base.core.queries.get_own_profile import GetOwnProfile
-from app.base.core.queries.models.user import UserQm
+from app.base.core.queries.models.own_profile import OwnProfileQm
 from app.base.inbound.http.errors.callbacks import log_info
 from app.base.inbound.http.errors.router import make_error_aware_router
 from app.base.inbound.http.errors.rules import HTTP_503_SERVICE_UNAVAILABLE_RULE
@@ -28,7 +28,7 @@ def make_get_own_profile_router(*, cookie_name: str) -> APIRouter:
         description=getdoc(GetOwnProfile),
     )
     @inject
-    async def get_own_profile(interactor: FromDishka[GetOwnProfile]) -> UserQm:
+    async def get_own_profile(interactor: FromDishka[GetOwnProfile]) -> OwnProfileQm:
         return await interactor.execute()
 
     return router

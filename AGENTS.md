@@ -1,6 +1,6 @@
 # Working agreement between the Human Designer and the Agentic AI
 
-**Updated on:** 23 December 2026
+**Updated on:** 30 December 2026
 
 **Human Designer:** Kgotso Koete
 
@@ -335,7 +335,8 @@ Every Change shall be made so the Human Designer sees exactly what was removed a
 > - The start word is "start". The Human Designer's words (2026-10-17): "I will tell you when to start working autonomously."
 > - **Cadence:** write the RED test and run it to see it fail, write the GREEN code and run the tests to see it pass, then run the post-GREEN checks (Clause 8.6).
 > - **Pauses:** design, architecture or engineering questions.
-> - **Runs itself** (set 2026-11-15, widened 2026-11-25): `uv run pytest <path> -v`, `make check`, `make test-docker-file path=<path>`, and the full `make test-docker` at the end of a plan step.
+> - **Runs itself** (set 2026-11-15, widened 2026-11-25): `uv run pytest <path> -v`, `make check`, `make test-docker-file path=<path>`, and the full `make test-docker` only for a change to core infrastructure or as the last run before a plan's human checks (Clause 8.6's note, restated 2026-12-25). Also the spelling hook's `typos` program, read-only, before a plan's human checks and before handing over commit commands (Clause 8.6(d)'s note, 2026-12-30).
+> - **Lists folders itself** (an exception to Clause 3.5(c), granted by the Human Designer on 2026-12-24): `ls` and `find`, read-only, to see what a folder holds when the agent's reading tool can't list it. Nothing else that only looks (not `grep`, `cat` or `docker ps`), and nothing that changes a file. Asked "should I run `ls` and `find` myself on autopilot (read-only, nothing changes)", the Human Designer answered: "Good idea".
 > - **Still hands over:** `make migration`, dependency installs, and every `git` and `gh` command.
 > - The Human Designer's words (2026-11-25): "Run what ever command you need. Pause and ask me if there any issues, architecture, tactical or strategic programming decisions, or if I need to run migration/git commands (only I run those)".
 
@@ -602,6 +603,7 @@ Work Product shall be arranged in layers, each with its own job. One layer may d
 >   3. **Composition-root providers** are named after the entrypoint or process they wire: `PublicApiProvider`, `CliProvider`, `WorkerProvider`.
 > - **Folder names communicate architecture.** A mirroring rule (such as plan 16's "new path = unit folder + old path") is a safe default, never a reason for a path a human can't read, such as `modules/organizations/inbound/http/organizations/`. Say when a folder name repeats its parent, and don't argue for the rule.
 > - The Human Designer's words (2026-11-09): "Things being mirrored should not come at the cost of file organization communicating architecture semantically. The folder structure and file locations have meaning." And: "We will keep this as a safety measure, but I and I alone will advise when to break the rules."
+> - **Naming a use case for whose thing it acts on** (set 2026-12-30). No possessive when only one kind of the thing exists, as the original author named his: `log_in`, `sign_up`, `change_password`. "my" when the actor acts on their own thing and another owner of the same kind exists: `upload_my_document` beside `upload_organization_document`, `list_my_organizations`. Not "own" in new code: `get_own_profile` and `update_own_profile` (plans 8 and 10) keep their names, since renaming working code for consistency alone isn't worth it (the Human Designer, 2026-12-30: "Trying to maintain order but resist nitpicking"). Area folders (`account/`, `admin/`) help find a file but don't replace the name: the class name is what imports, the DI wiring, logs and tracebacks show. Found when git showed "own" (plan 8) and "my" (plan 9) were both coined by the Parties two weeks apart, with no rule written down; the original author used neither.
 
 ### 6.11 Research
 
@@ -855,19 +857,27 @@ Material that exists to support testing, including Prepared Material, is made di
 
 ### 8.6 The ladder of Verification
 
+A problem is solved only when every rung below has passed, in order, from the cheapest to the most expensive (Clause 8.8(d)). Work that fails a rung goes back down the ladder, and doesn't climb to the next.
+
 (a) **Failing Test:** the smallest Verification that shows the Test running and failing.
 
 (b) **Passing Test:** a wider Verification that also runs every Standing Check, because work can pass its own Test and still break something else.
 
 (c) **Work that reaches real conditions:** the Tests of the affected areas, run under real conditions as well.
 
-(d) **End of a Stage, before any Human Checks, and before every Delivery:** Full Verification.
+(d) **End of a Stage, before any Human Checks, and before every Delivery:** Full Verification, together with every check the Delivery's own safeguards will run, a spelling check among them. The Agentic AI runs these itself, so no fault is first met by the Human Designer at the Delivery.
 
-(e) A narrower run may be used for quick feedback. It shall not stand in for (b) or (d).
+(e) **Simulated Human Checks:** the Agentic AI carries out every Human Check as written, and judges each one for correctness (its results match what it says to expect), cost (the Human Designer's attention it takes) and relevance (it proves a Story, and shows what Tests can't) (Clause 9.10).
 
-(f) Tests that need real conditions shall run in their own disposable set-up, never in the one used for Human Checks.
+(f) **Human Checks:** the last rung, judged by the Human Designer with their own senses (Article 9). Only then may the work be delivered (Clause 13.2).
+
+(g) A narrower run may be used for quick feedback. It shall not stand in for (b) or (d).
+
+(h) Tests that need real conditions shall run in their own disposable set-up, never in the one used for Human Checks.
 
 > **Implementation Notes (this Project: software)**
+> - **The Delivery's own checks, before the human checks** (paragraph (d), set by the Human Designer on 2026-12-30): `make check` and `make test-docker` don't run every commit hook, so the agent also runs, itself, the spelling hook and any other hook neither covers. Spelling: the `typos` program pre-commit installed (its path is under `~/.cache/pre-commit/`), over the repository as git sees it, printing only file, line and word: `typos --format brief --exclude '.secrets*' --exclude .env --exclude logs/ .`, saved to `logs/`. Never give it a hand-made file list: on 2026-12-30 such a list took in the ignored `.secrets` and printed two of its secrets. A word the checker flags is reworded (Clause 7.10). Plan 12's first commit attempt failed on nine flagged words, after its human checks and two full test runs; the Human Designer's words: "Before human checks, the agent should run a typo check. Of course, typo check for a software specific project means running a typo hook".
+> - **The full ladder, here** (set by the Human Designer on 2026-12-30): RED with `uv run pytest <path> -v` (or `make test-docker-file path=<path>`); GREEN with `make check`; the cycle's own integration files with `make test-docker-file path=<path>`; the full `make test-docker` at the end of the plan; the agent's simulated run of the plan's human checks, recorded in `logs/` (Clause 9.10's note); then the Human Designer's own run. The Human Designer's words: "the verification ladder should explain the full ladder of tests that must pass for a problem to be solved, starting with the failing test all the way to human checks", with "an AI driven simulation of human checks for correctness, cost and relevance" (two words' spelling corrected).
 > - **Only four commands run tests.** Each has one job:
 >   - `uv run pytest <path> -v`: one test file that needs no database, such as a RED or GREEN for a unit test. Runs on the computer directly, in seconds.
 >   - `make check`: everything that needs no database. That is ruff format and lint, the import-linter layer and CQRS contracts, mypy, then every unit test. Runs on the computer directly, in about half a minute.
@@ -876,17 +886,22 @@ Material that exists to support testing, including Prepared Material, is made di
 > - **RED:** `uv run pytest <path> -v`, or for real infrastructure `make test-docker-file path=<path>` (or `make test-docker`). It must be seen as a running test failure. `make check` stops at lint and mypy before any test runs, so it can't show a RED.
 > - **GREEN:** `make check`, not just `uv run pytest tests/base/unit`. It catches a GREEN whose tests pass but that breaks a type, a layer contract or formatting.
 > - **Anything touching infrastructure (Postgres, Redis, Celery, the worker):** `make check`, then `make test-docker`, and only then manual checks (`make upd` and inspection). Don't skip the automated integration tier. While iterating on one step, `make test-docker-file path=<path>` may confirm its RED and GREEN.
-> - **How often the full `make test-docker` runs** (decided 2026-11-04, because the full run then took about 10 minutes):
->   - a TDD cycle whose change no running entrypoint reaches yet (for example a pure function nothing imports at run time): `make check` only
->   - a cycle that changes what a running entrypoint does (DI wiring, routes, event handlers, the worker): `make check`, then `make test-docker-file path=<path>` on the affected test folders
->   - the end of each plan step, before its human checks, and before every commit: one full `make test-docker`
+> - **How often the full `make test-docker` runs** (decided 2026-11-04, when the full run took about 10 minutes; narrowed 2026-12-24, when it took about 31, an exception to Clause 8.6(d) granted by the Human Designer; restated 2026-12-25). The full suite takes about 25 minutes, so it runs only when nothing narrower can show what a change might break:
+>   1. **Each TDD cycle:** `make check`, plus, for a cycle that changes what a running entrypoint does (DI wiring, routes, event handlers, the worker, a table), `make test-docker-file path=<path>` on only that cycle's own integration test files. Not `make check unit=<unit>`: it saves no time (the linters and mypy cover the whole app either way: 39 seconds narrowed against about 35 in full), and `unit=` reaches `tests/base/unit/main/test_makefile_test_paths.py`, whose four tests then fail falsely (the Human Designer, 2026-12-24)
+>   2. **A change that reaches a whole module:** that module's own integration folder, such as `make test-docker-file path=tests/modules/organizations/integration/with_infra`
+>   3. **The full `make test-docker`, only when:**
+>      - the change touches core infrastructure, which has no test suite of its own: the app's wiring (the composition root every unit is built from), a shared middleware, base's core and its users, Docker Compose, or a dependency. Base keeps the original author's structure and is the least modular part: `make test-docker unit=base` runs only `tests/base/`, which can't show what a change to base's core breaks in the modules built on it
+>      - or it is the last run before a plan's human checks and its commit
+>   4. **Otherwise, never.** A change between these gets the narrowest run that can still show what it might break. A fix to something a full run found is proved by the affected folder's tests, not a second full run
+>   - The Human Designer's words (2026-12-24), on the suite's growing length: "run module specific unit/integration tests when working on features each TDD cycle ... Only run the full make test-docker for code that changes the entire system or when a plan is completed"
+>   - And (2026-12-25), after the agent ran a second full suite only to confirm two fixes already proved by Organizations' own tests: "Base does not have this, which is why sometimes we're forced to run the entire test suite because there's no way to separate just the tests applicable to Base ... be reasonable, think logically, and realize that we shouldn't run the full test suite unless it's necessary ... We might want to run the full test suite if it's something to do with core infrastructure, because core infrastructure doesn't have its own set of modular integration tests"
 > - **`unit=<name>`** narrows `make check` or `make test-docker` to one unit's tests. It is a narrower form of those two, not a fifth command, and is for the Human Designer's quick feedback. The name is `base`, `shared` or a module's name (a folder under `tests/modules/`). Any other name is refused before anything runs. It doesn't apply to the other two commands, which already name what they run. Examples:
 >   - `make check unit=organizations`: every linter over the whole app, then only `tests/modules/organizations/`'s light tests
 >   - `make test-docker unit=organizations`: only `tests/modules/organizations/`'s unit and infrastructure tests, in the throwaway Docker stack, and no migration tests
 >   - `make test-docker unit=base`: only `tests/base/`'s tests, including the whole-app suites (characterisation, sanity, smoke and migrations)
 >   - `make check unit=shared`: every linter, then only `tests/shared/`'s light tests
 > - **`search=elasticsearch`** (set 2026-12-23, `docs/plans/11-search.md` Decision 13) is a second narrower form of the two Docker commands, like `unit=`, not a fifth command. The throwaway stack also starts Elasticsearch, and only the `with_infra` test files with "search" in their name run, each answering through the Elasticsearch adapters; the migration tests are left out. Plain `make test-docker` never starts Elasticsearch and stays the end-of-plan-step command. A change to search also runs `make test-docker search=elasticsearch`. Any other value is refused before anything runs.
-> - **The agent's GREEN and end-of-plan-step commands are always the full ones,** without `unit=`. A unit's own tests can't show what its change breaks in another unit. For a GREEN, `make check`, never `make check unit=organizations`. At the end of a plan step, `make test-docker`, never `make test-docker unit=organizations`.
+> - **The agent's commands are always the full ones,** without `unit=`. A unit's own tests can't show what its change breaks in another unit. For a GREEN, `make check`, never `make check unit=organizations`. For a change that reaches the whole system, and when a plan is completed, `make test-docker`, never `make test-docker unit=organizations` (changed 2026-12-24, above).
 > - **Disposable set-up, the problem:** a `with_infra` test needs Postgres, Redis and a worker. Plain `uv run pytest` on the computer has none of them, so it fails with connection errors that say nothing about the code. The tempting workaround is to start the development stack (`make upd`) and point the tests at it. But then the Human Designer has to manage ports, environment variables and a stack running alongside their other apps, and the tests empty the tables of the development database, the one holding the seed data the human checks rely on.
 > - **Disposable set-up, the rule:**
 >   - never `uv run pytest` on the computer against `with_infra` tests
@@ -918,7 +933,7 @@ Verification by hand shall use the same way in that a real user or operator woul
 > - Set by the Human Designer on 2026-12-20. Clause 8.6 gives the order of the automated checks, and Clause 9.2 what is left for a person.
 > - **Automated verification:** type checks, linters, unit and integration tests, and CLI tools.
 > - **Simulation:** the throwaway Docker test stack, seeded data, and tools that act as many users at once (oha) or as an attacker (sqlmap, ZAP).
-> - **The more expensive checks, in order:** Human Checks, then user interviews, then beta tests.
+> - **The more expensive checks, in order:** Human Checks, then user interviews, then beta tests. Before the Human Checks, the Agentic AI simulates them (Clause 9.10).
 
 ## Article 9. Human Checks
 
@@ -1060,6 +1075,29 @@ Tests prove only what they were made to prove. Every Plan's Verification shall e
 > - **JSON always goes through `python3 -m json.tool`,** including with a status code: `curl -s -w '%{stderr}%{http_code}\n' ... | python3 -m json.tool` prints the code on its own line, then the JSON one field per line (`%{stderr}` keeps the code out of the pretty-printer's input). Only a response with no body, such as a `204`, uses `curl -s -o /dev/null -w '%{http_code}\n'`.
 > - **Whole objects:** `print(u["username"], u["role"])` hides the rest. Filter the rows but print each one whole: `python3 -c 'import sys, json; print(json.dumps([u for u in json.load(sys.stdin)["users"] if u["username"] == "peter-parker"], indent=4))'`. A count (`len(...)`) is fine as an extra line next to the whole object, for something a human can't count by eye, never instead of it.
 > - The Human Designer's words: "These types of commands hide other fields from the user object. It's always better to see the entire object."
+
+### 9.10 Simulated before they are handed over
+
+(a) Before handing over a Plan's Human Checks, the Agentic AI shall carry out every one of them itself, exactly as written, in the same set-up the Human Designer will use, and compare each result with what the check says to expect.
+
+(b) A result that differs, or a step that can't be carried out as written, is a fault. A fault in the work is fixed through the order of work (Clause 7.2). A fault in the written check is fixed in the Plan (Clause 14.2). The affected checks are then carried out again.
+
+(c) While simulating, the Agentic AI shall also check that every Human Check is relevant: that it proves at least one Story (Clause 6.3(e)), and shows what Tests can't, or what is important enough to see with one's own eyes (Clause 9.2). A check, or a step, that costs the Human Designer attention without showing anything new shall be removed (Clause 7.1).
+
+(d) The Plan shall record when the checks were simulated, against what, what was found and changed, and where the record of each run is kept (Clauses 5.9 and 12.3).
+
+(e) A simulation is a map, not the territory (Clause 8.8(e)). It never replaces a Human Check, and no check is marked done on its account. The Agentic AI shall say what it could not judge.
+
+> **Implementation Notes (this Project: software)**
+> - Set by the Human Designer on 2026-12-29, after plan 12's simulated checks found faults a human would otherwise have met: an app that couldn't write its files in Docker at all (plan 12, Decision 42), a byte-for-byte comparison that passed against a file left by an earlier run, a switch to AWS that left the disk in force, and a DNS failure the instructions misread as a passing cache. The Human Designer's words: "Do we have a human checks simulated by AI clause in agents.md? we should add one." And (2026-12-30), adding relevance to paragraph (c): "Human checks should always be simulated by the AI and checked for relevance and correctness before the human goes through them" (one word's spelling corrected).
+> - **When:** after the last full `make test-docker` (Clause 8.6(d)), before the checks are handed over.
+> - **Exactly as written:** a short script takes each `shell` block out of the plan's "Human checks" section, in order, and runs one check's blocks in one bash session with `bash -v`, so each label, command and output appears as the Human Designer will see it. A block whose label says to repeat it runs again after a short wait. Nothing is retyped or adjusted by hand.
+> - **Recorded:** each check's run with `script --log-timing logs/<plan>-sim-check<N>.timing -c "bash -v <file>" logs/<plan>-sim-check<N>.log`, replayed with `scriptreplay --divisor 4 --log-timing <name>.timing <name>.log`.
+> - **What may be run:** in Autonomous Work (Clause 4.8), the commands the checks themselves name, including `make down` and `make upd` on the development stack, since the checks are written to start from them. A check against a real outside service (a cloud bucket, an email provider), and any change to `.secrets` it needs, only with the Human Designer's authorisation for that plan. Never a `git` command.
+> - **No Secret shown** (Clause 11.2): a value that grants access, such as a presigned link, stays in a shell variable, as the checks themselves require.
+> - **Steps without news** (paragraph (c)): for example a login split over three blocks, a file made again by every check, or a request whose result the step before already showed.
+> - **What it can't judge:** whether a picture looks right, whether a check reads clearly, and whether it is worth the Human Designer's time. Those stay with the Human Designer.
+> - **A script is faster than a person:** a check runs in seconds, a person takes minutes a step. Anything that expires (a login, a link) is set to outlast a person's pace, or the step says so. Plan 12's first human run met a `401` at check 1.5 that its simulation never saw (2026-12-30).
 
 ---
 
@@ -1278,13 +1316,14 @@ A Delivery shall close a whole Plan, after its Human Checks pass, and never a si
 
 ### 13.3 The Stories and the Plan are delivered first
 
-(a) The Stories and the Plan shall be delivered on their own, before the first Failing Test. This is the one exception to Clause 13.2, and needs no Human Checks.
+(a) The Stories and the Plan shall be delivered on their own, before the first Failing Test. This is the one exception to Clause 13.2, and needs no Human Checks. The first Delivery fixes the design goal: every later Build and Test is measured against it, and any change to the goal is a visible change to the Plan, never a silent one.
 
 (b) Every later Delivery shall also update the Plan wherever the work taught the Parties something.
 
 > **Implementation Notes (this Project: software)**
 > - Set by the Human Designer on 2026-11-18. The stories file and the plan land in a commit of their own, with its release bookkeeping and no code, before any RED/GREEN code is written.
 > - What code teaches: a design that changed, a step that split, a decision revisited. Git then shows the plan changing alongside the code. The Human Designer's words: "RED/GREEN TDD code can be tracked alongside changes to the plan based on what code teaches us."
+> - **The design goal as the yardstick** (set 2026-12-30): design, build and test are separate turns of the wheel (Recital (B)), and the design's commit is what the build and its tests are measured against. A later change to a story or the plan shows in git's diff of the plan. The Human Designer's words: "the design process of creating stories and plans should always be saved/committed before the build and test process so that the build/test can always be measured against the original design goal" (two words' spelling corrected).
 
 ### 13.4 Every Delivery carries its paperwork
 

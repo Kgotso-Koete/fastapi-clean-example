@@ -56,7 +56,7 @@ class FakeOrganizationRepository(OrganizationRepository):
         self._log.append("add")
         self.added.append(organization)
 
-    async def get_by_id(self, organization_id: OrganizationId) -> Organization | None:
+    async def get_by_id(self, organization_id: OrganizationId, *, for_update: bool = False) -> Organization | None:
         raise NotImplementedError
 
     async def delete(self, organization: Organization) -> None:
@@ -180,6 +180,18 @@ async def test_returns_the_new_organizations_id_name_description_and_created_at(
     assert response["name"] == "Avengers"
     assert response["description"] == _DESCRIPTION
     assert response["created_at"] == _NOW.value
+
+
+@pytest.mark.story("FIL.D2.OM.J1.A2")
+@pytest.mark.asyncio
+async def test_a_new_organizations_answer_carries_an_empty_images_list() -> None:
+    # docs/plans/12-file-storage.md, Decisions 26 and 38: every answer that returns an organization
+    # carries `images`; a new one has none yet.
+    sut = _make_sut(current_user_service=create_current_user_service(create_user()))
+
+    response = await sut.execute(CreateOrganizationRequest(name="Avengers", description=_DESCRIPTION))
+
+    assert response["images"] == []
 
 
 @pytest.mark.story("SCH.D4.SY.J1.A1")

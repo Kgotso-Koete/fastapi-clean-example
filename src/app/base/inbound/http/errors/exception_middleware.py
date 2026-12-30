@@ -2,6 +2,12 @@ import logging
 from collections.abc import Sequence
 
 from prometheus_client import Counter
+
+# Private to Starlette (the leading underscore), and the only way to tell its "413 already sent"
+# signal from a crash. Starlette is pinned to an exact version (AGENTS.md Clause 7.8), and
+# test_starlettes_413_already_sent_signal_passes_through_and_is_no_crash fails if an upgrade
+# renames it.
+from starlette.middleware.body_limit import _RequestBodyLimitResponseSent
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -76,6 +82,11 @@ class GlobalExceptionMiddleware:
 
         try:
             await self.app(scope, receive, send_noting_the_start)
+        except _RequestBodyLimitResponseSent:
+            # Not a crash (docs/plans/12-file-storage.md, Step 6i; Decision 32): a body over a
+            # route's limit has already been answered with 413, and Starlette raises this signal for
+            # its own outer body limiter to drop. Passed on untouched: no log, count or alert.
+            raise
         except Exception as exc:
             request = Request(scope)
             # Logged, counted and alerted on either way.

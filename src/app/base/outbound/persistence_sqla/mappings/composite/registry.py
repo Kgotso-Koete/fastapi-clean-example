@@ -13,8 +13,10 @@ mostly applies to nullable composites (where a function returns `VO | None`).
 # (docs/plans/10-profile-editing.md, decision 1). Called from map_tables(), so
 # whatever sets up the mappings also applies the patches.
 
-from app.base.outbound.persistence_sqla.mappings.composite import description
+from app.base.outbound.persistence_sqla.mappings.composite import description, stored_file
 
 
 def patch_composite() -> None:
     description.patch()
+    # Every file-holding table's StoredFile (docs/plans/12-file-storage.md, Step 6).
+    stored_file.patch()

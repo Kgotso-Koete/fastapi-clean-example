@@ -55,6 +55,7 @@ from app.modules.notifications.main.ioc.providers import (
     NotificationsWebProvider,
     NotificationsWorkerProvider,
 )
+from app.modules.organizations.core.common.events.handlers.delete_organization_files import DeleteOrganizationFiles
 from app.modules.organizations.core.common.events.handlers.email_membership_export import EmailMembershipExport
 from app.modules.organizations.core.common.events.handlers.sync_organization_search_index import (
     SyncOrganizationSearchIndex,
@@ -78,6 +79,12 @@ from app.modules.organizations.outbound.adapters.sqla_account_deletion_participa
     SqlaAccountDeletionParticipant,
 )
 from app.modules.organizations.outbound.persistence_sqla.mappings.organization import map_organizations_table
+from app.modules.organizations.outbound.persistence_sqla.mappings.organization_document import (
+    map_organization_documents_table,
+)
+from app.modules.organizations.outbound.persistence_sqla.mappings.organization_image import (
+    map_organization_images_table,
+)
 from app.modules.organizations.outbound.persistence_sqla.mappings.organization_membership import (
     map_organization_memberships_table,
 )
@@ -85,7 +92,8 @@ from app.modules.organizations.outbound.persistence_sqla.mappings.organization_s
     map_organization_search_index,
 )
 from app.shared.main import module as shared
-from app.shared.main.ioc.providers import SharedEmailProvider
+from app.shared.main.config.settings import StorageSettings
+from app.shared.main.ioc.providers import SharedEmailProvider, SharedFileLinksProvider, SharedStorageProvider
 
 
 # A stand-in for a unit's main/module.py (docs/plans/16-modular-monolith.md,
@@ -115,7 +123,9 @@ class FakeUnit:
     SEARCH_INDEX_REBUILDERS: tuple[type[SearchIndexRebuilder], ...] = ()
 
     # No routes: only the router test reads routers, and it reads the real units.
-    def make_web_routers(self, *, cookie_name: str) -> Sequence[APIRouter]:
+    def make_web_routers(
+        self, *, cookie_name: str, document_upload_max_body_bytes: int, image_upload_max_body_bytes: int
+    ) -> Sequence[APIRouter]:
         return ()
 
     def make_public_routers(self) -> Sequence[APIRouter]:
@@ -225,7 +235,8 @@ def test_the_registered_units_subscribe_todays_web_handlers() -> None:
         # Keeping the organization search index in step (docs/plans/11-search.md, Step 11).
         OrganizationCreatedEvent: (SyncOrganizationSearchIndex,),
         OrganizationUpdatedEvent: (SyncOrganizationSearchIndex,),
-        OrganizationDeletedEvent: (SyncOrganizationSearchIndex,),
+        # And a deleted organization's files (docs/plans/12-file-storage.md, Step 10).
+        OrganizationDeletedEvent: (SyncOrganizationSearchIndex, DeleteOrganizationFiles),
         # The account-deleted email (Step 5d; Decision 80).
         AccountDeletedEvent: (SendAccountDeletedEmail,),
     }
@@ -383,7 +394,12 @@ def test_the_registered_units_supply_todays_web_routers() -> None:
     # (src/app/base/inbound/http/api_v1_router.py): Organizations' private
     # routes, under the prefix and tag both OpenAPI documents show.
     # Notifications only reacts to events, so it serves no routes.
-    routers = collect_routers(unit.make_web_routers(cookie_name="session") for unit in UNITS)
+    # Any upload limits will do: only the routers' prefixes and tags are read (Decision 36 in
+    # docs/plans/12-file-storage.md).
+    routers = collect_routers(
+        unit.make_web_routers(cookie_name="session", document_upload_max_body_bytes=1, image_upload_max_body_bytes=1)
+        for unit in UNITS
+    )
 
     assert [(router.prefix, router.tags) for router in routers] == [("/organizations", ["Organizations"])]
 
@@ -410,10 +426,14 @@ def test_the_registered_units_supply_todays_table_mappings() -> None:
     # Notifications has no tables. The functions are compared by identity: the
     # registry must hand map_tables() these very functions, not copies.
     # Organization search's GIN index joined them deliberately (docs/plans/11-search.md, Step 5).
+    # An organization's images too, first, before the table whose `images` link loads them
+    # (docs/plans/12-file-storage.md, Step 8). And its documents, last (Step 9).
     assert collect_table_mappings(unit.TABLE_MAPPINGS for unit in UNITS) == (
+        map_organization_images_table,
         map_organizations_table,
         map_organization_memberships_table,
         map_organization_search_index,
+        map_organization_documents_table,
     )
 
 
@@ -436,10 +456,16 @@ def test_the_registered_units_provide_todays_bindings_at_each_entrypoint() -> No
     # (tests/modules/notifications/unit/main/ioc/test_providers.py).
     assert [type(p) for p in collect_providers(unit.WEB_PROVIDERS for unit in UNITS)] == [
         SharedEmailProvider,
+        # File storage, for the web app's upload and download routes (docs/plans/12-file-storage.md,
+        # Step 6).
+        SharedStorageProvider,
+        # The read-only image links (Decision 34), at both apps that show a user's own profile.
+        SharedFileLinksProvider,
         OrganizationsWebProvider,
         NotificationsWebProvider,
     ]
     assert [type(p) for p in collect_providers(unit.PUBLIC_API_PROVIDERS for unit in UNITS)] == [
+        SharedFileLinksProvider,
         OrganizationsPublicApiProvider,
     ]
     assert [type(p) for p in collect_providers(unit.CLI_PROVIDERS for unit in UNITS)] == [
@@ -450,6 +476,9 @@ def test_the_registered_units_provide_todays_bindings_at_each_entrypoint() -> No
     ]
     assert [type(p) for p in collect_providers(unit.WORKER_PROVIDERS for unit in UNITS)] == [
         SharedEmailProvider,
+        # File storage, so a deleted owner's files can be deleted here when Celery is on
+        # (docs/plans/12-file-storage.md, Step 10).
+        SharedStorageProvider,
         # The emailed memberships export's handler and its read (docs/plans/17-security.md, Step 5b-5).
         OrganizationsWorkerProvider,
         NotificationsWorkerProvider,
@@ -591,6 +620,9 @@ async def test_an_entrypoint_built_without_modules_subscribes_only_bases_own_han
             ElasticsearchSettings: ElasticsearchSettings(),
             PostgresSettings: PostgresSettings(DB="db", HOST="host", PORT=5432, USER="user", PASSWORD="password"),
             SqlaSettings: SqlaSettings(),
+            # Base's DeleteAccountFiles reaches shared's file storage (docs/plans/12-file-storage.md,
+            # Step 10), which reads where files are kept; building it touches no disk.
+            StorageSettings: StorageSettings(),
         },
         skip_validation=True,
     )

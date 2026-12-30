@@ -9,6 +9,7 @@ from sqlalchemy import func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.core.common.events.account_deleted import AccountDeletedEvent
+from app.base.core.common.events.handlers.delete_account_files import DeleteAccountFiles
 from app.base.core.common.events.handlers.sync_account_search_index import SyncAccountSearchIndex
 from app.base.core.common.ports.email_sender import EmailSender
 from app.base.core.common.services.user import UserService
@@ -146,12 +147,14 @@ async def test_waiting_emails_about_me_go_and_the_confirmation_reaches_my_old_ad
     assert r.status_code == 204
 
     # What's left in the outbox is the deletion's own event, waiting for the worker: base's search
-    # index sync first (docs/plans/11-search.md, Step 11; Decision 19), then the confirmation. The
-    # waiting email about me is gone.
+    # index sync first (docs/plans/11-search.md, Step 11; Decision 19), then my files' deletion
+    # (docs/plans/12-file-storage.md, Step 10), then the confirmation. The waiting email about me is
+    # gone.
     it_session.expire_all()
     rows = list((await it_session.scalars(select(OutboxMessage))).all())
     assert [(row.event_type, row.handler_type) for row in rows] == [
         (dotted_path(AccountDeletedEvent), dotted_path(SyncAccountSearchIndex)),
+        (dotted_path(AccountDeletedEvent), dotted_path(DeleteAccountFiles)),
         (dotted_path(AccountDeletedEvent), dotted_path(SendAccountDeletedEmail)),
     ]
     assert it_spy_email_sender.sent == []

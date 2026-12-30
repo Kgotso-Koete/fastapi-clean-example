@@ -1,4 +1,5 @@
 from datetime import timedelta
+from uuid import uuid4
 
 import pytest
 
@@ -11,6 +12,7 @@ from app.modules.organizations.core.commands.ports.organization_repository impor
 from app.modules.organizations.core.commands.update_organization import UpdateOrganization, UpdateOrganizationRequest
 from app.modules.organizations.core.common.authorization.organization_exceptions import OrganizationNotFoundError
 from app.modules.organizations.core.common.entities.organization import Organization, OrganizationId
+from app.modules.organizations.core.common.entities.organization_image import OrganizationImageId
 from app.modules.organizations.core.common.entities.organization_membership import (
     OrganizationMembership,
     OrganizationMembershipId,
@@ -26,6 +28,8 @@ from tests.modules.organizations.unit.core.commands.factories import (
     RecordingEventDispatcher,
     create_current_organization_service,
 )
+from tests.modules.organizations.unit.core.commands.organization_images.factories import make_image
+from tests.modules.organizations.unit.core.queries.organization_factories import FakeFileLinks
 
 # The user story these tests prove (docs/plans/user-stories/9-organizations-user-stories.md),
 # counted per story by tests/conftest.py. The outsider test also proves the privacy story.
@@ -50,7 +54,7 @@ class _FakeOrganizationRepository(OrganizationRepository):
     def add(self, organization: Organization) -> None:
         raise NotImplementedError
 
-    async def get_by_id(self, organization_id: OrganizationId) -> Organization | None:
+    async def get_by_id(self, organization_id: OrganizationId, *, for_update: bool = False) -> Organization | None:
         return self.organizations.get(organization_id)
 
     async def delete(self, organization: Organization) -> None:
@@ -103,6 +107,7 @@ class _Harness:
             transaction_manager=self.transaction_manager,
             utc_timer=FakeUtcTimer(UtcDatetime(NOW)),
             event_dispatcher=self.event_dispatcher,
+            file_links=FakeFileLinks(),
         )
 
     def request(self, *, name: str | None = None, description: str | None = None) -> UpdateOrganizationRequest:
@@ -146,7 +151,30 @@ async def test_an_admin_or_owner_updates_the_name_and_description(caller_role: O
     assert h.organization.name == OrganizationName("New Avengers")
     assert h.organization.description == Description("Assembled again.")
     assert h.transaction_manager.commit_call_count == 1
-    assert response == {"id": h.organization.id_, "name": "New Avengers", "description": "Assembled again."}
+    assert response == {
+        "id": h.organization.id_,
+        "name": "New Avengers",
+        "description": "Assembled again.",
+        "images": [],
+    }
+
+
+@pytest.mark.story("FIL.D2.OM.J1.A2")
+async def test_the_answer_carries_the_organizations_images_in_order_with_their_links() -> None:
+    # docs/plans/12-file-storage.md, Decisions 26 and 38: the organization it just loaded already
+    # holds its images, so the answer shows them, each storage key turned into a link.
+    h = _Harness(caller_role=OrganizationRole.ADMIN)
+    logo = make_image(h.organization, OrganizationImageId(uuid4()))
+    second = make_image(h.organization, OrganizationImageId(uuid4()))
+    h.organization.add_image(logo, max_images=10)
+    h.organization.add_image(second, max_images=10)
+
+    response = await h.sut.execute(h.request(name="New Avengers"))
+
+    assert [(image["id"], image["url"], image["position"]) for image in response["images"]] == [
+        (logo.id_, f"/files/{logo.stored_file.storage_key.value}", 0),
+        (second.id_, f"/files/{second.stored_file.storage_key.value}", 1),
+    ]
 
 
 @pytest.mark.parametrize(

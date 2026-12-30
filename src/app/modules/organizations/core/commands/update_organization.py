@@ -7,7 +7,12 @@ from app.base.core.commands.ports.transaction_manager import TransactionManager
 from app.base.core.commands.ports.utc_timer import UtcTimer
 from app.base.core.common.events.domain_event import DomainEvent
 from app.base.core.common.ports.event_dispatcher import EventDispatcher
+from app.base.core.common.ports.file_links import FileLinks
 from app.base.core.common.value_objects.description import Description
+from app.modules.organizations.core.commands.organization_image_response import (
+    OrganizationImageResponse,
+    organization_image_response,
+)
 from app.modules.organizations.core.commands.ports.organization_repository import OrganizationRepository
 from app.modules.organizations.core.common.authorization.current_organization_service import CurrentOrganizationService
 from app.modules.organizations.core.common.authorization.organization_exceptions import OrganizationNotFoundError
@@ -32,6 +37,9 @@ class UpdateOrganizationResponse(TypedDict):
     id: UUID
     name: str
     description: str
+    # In position order, the first being the logo (docs/plans/12-file-storage.md, Decisions 26
+    # and 38), so the answer shows the whole organization as every other answer does.
+    images: list[OrganizationImageResponse]
 
 
 class UpdateOrganization:
@@ -50,12 +58,15 @@ class UpdateOrganization:
         transaction_manager: TransactionManager,
         utc_timer: UtcTimer,
         event_dispatcher: EventDispatcher,
+        file_links: FileLinks,
     ) -> None:
         self._current_organization_service = current_organization_service
         self._organization_repository = organization_repository
         self._transaction_manager = transaction_manager
         self._utc_timer = utc_timer
         self._event_dispatcher = event_dispatcher
+        # The images' links only (Decision 34): an update never touches the files.
+        self._file_links = file_links
 
     async def execute(self, request: UpdateOrganizationRequest) -> UpdateOrganizationResponse:
         logger.info("Update organization: started.")
@@ -92,4 +103,8 @@ class UpdateOrganization:
             id=organization.id_,
             name=organization.name.value,
             description=organization.description.value,
+            # Loaded with the organization in step 2 (Decision 26), so no extra read.
+            images=[
+                organization_image_response(organization, image, self._file_links) for image in organization.images
+            ],
         )

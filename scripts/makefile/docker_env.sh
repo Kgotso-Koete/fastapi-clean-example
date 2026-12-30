@@ -55,7 +55,41 @@ search_backend=$(grep -E '^SEARCH_BACKEND=' .env | tail -1 | cut -d= -f2)
 if [ "$search_backend" = "elasticsearch" ] && [ "$environment" = "development" ]; then
   profiles="${profiles}search-development,"
 fi
+# "localstack" starts the bundled LocalStack, a stand-in S3 for development only
+# (docs/plans/12-file-storage.md, Decisions 39 and 40): anyone can read its
+# buckets, so a production stack refuses it. `|| true`: an env.example without
+# the switch means off, not a stopped script.
+localstack_enabled=$(grep -E '^LOCALSTACK_ENABLED=' .env | tail -1 | cut -d= -f2 || true)
+if [ "$localstack_enabled" = "true" ]; then
+  if [ "$environment" != "development" ]; then
+    echo "ERROR: LOCALSTACK_ENABLED=true is for development only (got ENVIRONMENT: '$environment')" >&2
+    exit 1
+  fi
+  profiles="${profiles}localstack,"
+fi
 echo "COMPOSE_PROFILES=${profiles%,}" >> .env
+
+# With LocalStack on, the app's S3 settings point at it, appended last so they
+# win over env.example and .secrets (Decision 40). One address serves the app
+# and the browser: inside Docker a network alias gives the name to the
+# localstack container (docker-compose.yml), and on this machine LocalStack's
+# public DNS points it at localhost. A presigned link is signed for its host,
+# so both sides must use the same one. The keys are LocalStack's defaults,
+# "test" and "test" (https://docs.localstack.cloud/aws/services/s3/), no secret.
+if [ "$localstack_enabled" = "true" ]; then
+  {
+    echo
+    echo "# --- the bundled LocalStack's S3 settings (LOCALSTACK_ENABLED=true) ---"
+    echo "STORAGE_BACKEND=s3-compatible"
+    echo "STORAGE_S3_ENDPOINT_URL=http://s3.localhost.localstack.cloud:4566"
+    echo "STORAGE_S3_REGION=us-east-1"
+    echo "STORAGE_S3_PUBLIC_BUCKET=public-files"
+    echo "STORAGE_S3_PRIVATE_BUCKET=private-files"
+    echo "STORAGE_S3_PUBLIC_BASE_URL=http://s3.localhost.localstack.cloud:4566/public-files"
+    echo "STORAGE_S3_ACCESS_KEY_ID=test"
+    echo "STORAGE_S3_SECRET_ACCESS_KEY=test"
+  } >> .env
+fi
 
 # Prometheus/Grafana have no native way to read env vars into their own
 # mounted config files (unlike Promtail's -config.expand-env) -- so their

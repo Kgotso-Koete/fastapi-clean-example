@@ -25,7 +25,7 @@ Do these four things before you launch, not during a breach:
 
 ## Outside services: what leaves the app
 
-The template sends personal information to **one** outside service: **your email provider**, through SMTP. It sends nothing until you configure it: in development, and whenever `EMAIL_USE_CONSOLE=true`, emails are written into the worker's log instead, and production refuses to start that way. There is no error-tracking service, no analytics and no other outside call.
+The template sends personal information to **two** outside services: **your email provider**, through SMTP, and, only with `STORAGE_BACKEND=aws`, `r2` or `s3-compatible`, **your object storage** (below). Email sends nothing until you configure it: in development, and whenever `EMAIL_USE_CONSOLE=true`, emails are written into the worker's log instead, and production refuses to start that way. There is no error-tracking service, no analytics and no other outside call.
 
 What your email provider receives, by email:
 
@@ -36,6 +36,12 @@ What your email provider receives, by email:
 - **Organization invitation:** the invitee's email address, the organization's name, the inviter's username, the role and when the invitation expires.
 - **Membership export:** the user's email address, and a CSV file of every membership and invitation of theirs: ids, organization names, roles, inviters' usernames and dates.
 - **Alert emails**, only when `ALERT_ENABLED=true`, to your own staff (`ALERT_TO_EMAILS`): an unhandled error's type and message, the request's method and path, the caller's IP address, and, when the caller was logged in, their username, id, email address and phone number.
+
+What your object storage receives, only with `STORAGE_BACKEND=aws`, `r2` or `s3-compatible` (AWS S3, Cloudflare R2 or another S3 service; with the default `local`, files stay on your own server; see [File Storage](../infrastructure-services/file-storage.md)):
+
+- **Every uploaded picture and document,** byte for byte, metadata included, so a phone photo can still say where it was taken (plan 12, Decisions 8 and 13).
+- **Whose it is:** each file's key holds the owning user's or organization's id, and a private document keeps its cleaned file name, for the download.
+- Deleting an account or an organization deletes its files there too, through the outbox (plan 12, Decision 18).
 
 A fork that adds an outside service (error tracking, a hosted log store, an SMS provider) adds it to this list, with what it receives, and keeps it off until it's configured.
 

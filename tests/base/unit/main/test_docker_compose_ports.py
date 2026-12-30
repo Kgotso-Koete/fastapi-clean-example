@@ -96,6 +96,14 @@ def test_elasticvues_port_is_found() -> None:
     assert "127.0.0.1:${ELASTICVUE_PORT:-8082}:8080" in _published_ports()
 
 
+@pytest.mark.story("FIL.D7.OP.J1.A1")
+def test_localstacks_port_is_found() -> None:
+    # The optional stand-in S3 (docs/plans/12-file-storage.md, Decision 40): found, so the test below
+    # makes sure it never listens on every address. A fixed 4566, with no setting: the app and the
+    # browser share one address, so the port on this machine must be the one inside Docker.
+    assert "127.0.0.1:4566:4566" in _published_ports()
+
+
 def test_every_published_port_listens_on_127_0_0_1_only() -> None:
     # Lists the offending entries, so a failure names the exact port that lost its 127.0.0.1.
     open_to_every_address = [port for port in _published_ports() if not port.startswith(_LOCALHOST_ONLY)]

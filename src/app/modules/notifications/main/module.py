@@ -97,8 +97,11 @@ SEARCH_INDEX_REBUILDERS: tuple[type[SearchIndexRebuilder], ...] = ()
 
 
 # Its private routers: none. Notifications only reacts to events. The
-# registry asks every unit, so the function is here and returns nothing.
-def make_web_routers(*, cookie_name: str) -> Sequence[APIRouter]:
+# registry asks every unit, so the function is here and returns nothing. It has no upload route,
+# so it ignores the upload limits (docs/plans/12-file-storage.md, Decision 36).
+def make_web_routers(
+    *, cookie_name: str, document_upload_max_body_bytes: int, image_upload_max_body_bytes: int
+) -> Sequence[APIRouter]:
     return ()
 
 

@@ -1,7 +1,8 @@
 import logging
 
 from app.base.core.common.authorization.current_user_service import CurrentUserService
-from app.base.core.queries.models.user import UserQm
+from app.base.core.common.ports.file_links import FileLinks
+from app.base.core.queries.models.own_profile import OwnProfileQm, own_profile_from
 
 logger = logging.getLogger(__name__)
 
@@ -19,25 +20,18 @@ class GetOwnProfile:
       mechanism: same class, same logic, two transports.
     """
 
-    def __init__(self, current_user_service: CurrentUserService) -> None:
+    def __init__(self, current_user_service: CurrentUserService, file_links: FileLinks) -> None:
         self._current_user_service = current_user_service
+        # The images' links (docs/plans/12-file-storage.md, Decision 34): read-only, so the public
+        # API can show them without any power over the files.
+        self._file_links = file_links
 
-    async def execute(self) -> UserQm:
+    async def execute(self) -> OwnProfileQm:
         logger.info("Get own profile: started.")
 
         current_user = await self._current_user_service.get_current_user()
 
         logger.info("Get own profile: done.")
-        return UserQm(
-            id=current_user.id_,
-            username=current_user.username.value,
-            email=current_user.email.value,
-            phone_number=current_user.phone_number.value,
-            role=current_user.role.value,
-            is_active=current_user.is_active,
-            created_at=current_user.created_at.value,
-            updated_at=current_user.updated_at.value,
-            # docs/plans/10-profile-editing.md, decision 4: shown wherever the
-            # profile is; None when the user has none.
-            description=current_user.description.value if current_user.description is not None else None,
-        )
+        # The profile with its images (docs/plans/12-file-storage.md, Decision 33); the description
+        # as before, None when the user has none (docs/plans/10-profile-editing.md, decision 4).
+        return own_profile_from(current_user, self._file_links)

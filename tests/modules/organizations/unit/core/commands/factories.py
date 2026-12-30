@@ -64,7 +64,7 @@ class FakeMembershipsRepository(OrganizationRepository):
     def add(self, organization: Organization) -> None:
         raise NotImplementedError
 
-    async def get_by_id(self, organization_id: OrganizationId) -> Organization | None:
+    async def get_by_id(self, organization_id: OrganizationId, *, for_update: bool = False) -> Organization | None:
         raise NotImplementedError
 
     async def delete(self, organization: Organization) -> None:

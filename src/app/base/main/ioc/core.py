@@ -6,27 +6,38 @@ from dishka import AsyncContainer, Provider, Scope, provide
 from app.base.core.commands.activate_user import ActivateUser
 from app.base.core.commands.create_user import CreateUser
 from app.base.core.commands.deactivate_user import DeactivateUser
+from app.base.core.commands.delete_my_document import DeleteMyDocument
+from app.base.core.commands.delete_my_image import DeleteMyImage
 from app.base.core.commands.grant_admin import GrantAdmin
 from app.base.core.commands.ports.flusher import Flusher
 from app.base.core.commands.ports.outbox_repository import OutboxRepository
 from app.base.core.commands.ports.transaction_manager import TransactionManager
+from app.base.core.commands.ports.user_document_repository import UserDocumentRepository
 from app.base.core.commands.ports.user_tx_storage import UserTxStorage
 from app.base.core.commands.ports.utc_timer import UtcTimer
 from app.base.core.commands.revoke_admin import RevokeAdmin
 from app.base.core.commands.set_user_password import SetUserPassword
 from app.base.core.commands.update_user_profile import UpdateUserProfile
+from app.base.core.commands.upload_my_document import UploadMyDocument
+from app.base.core.commands.upload_my_image import UploadMyImage
 from app.base.core.common.authorization.current_user_service import CurrentUserService
 from app.base.core.common.authorization.ports import AuthzUserFinder
 from app.base.core.common.events.domain_event import DomainEvent
+from app.base.core.common.events.handlers.delete_account_files import DeleteAccountFiles
 from app.base.core.common.ports.access_revoker import AccessRevoker
 from app.base.core.common.ports.event_dispatcher import EventDispatcher
 from app.base.core.common.ports.event_handler import EventHandler
+from app.base.core.common.ports.file_inspector import FileInspector
+from app.base.core.common.ports.file_storage import FileStorage
 from app.base.core.common.ports.identity_provider import IdentityProvider
 from app.base.core.common.ports.password_hasher import PasswordHasher
 from app.base.core.common.ports.user_finder import UserFinder
 from app.base.core.common.services.user import UserService
+from app.base.core.queries.download_my_document import DownloadMyDocument
 from app.base.core.queries.get_own_profile import GetOwnProfile
+from app.base.core.queries.list_my_documents import ListMyDocuments
 from app.base.core.queries.list_users import ListUsers
+from app.base.core.queries.ports.user_document_reader import UserDocumentReader
 from app.base.core.queries.ports.user_reader import UserReader
 from app.base.main.config.settings import PasswordHasherSettings
 from app.base.main.modules import BASE_WEB_SUBSCRIPTIONS, UNITS, Unit, collect_subscriptions
@@ -41,10 +52,13 @@ from app.base.outbound.adapters.hybrid_event_dispatcher import HybridEventDispat
 from app.base.outbound.adapters.sqla_flusher import SqlaFlusher
 from app.base.outbound.adapters.sqla_outbox_repository import SqlaOutboxRepository
 from app.base.outbound.adapters.sqla_transaction_manager import SqlaTransactionManager
+from app.base.outbound.adapters.sqla_user_document_reader import SqlaUserDocumentReader
+from app.base.outbound.adapters.sqla_user_document_repository import SqlaUserDocumentRepository
 from app.base.outbound.adapters.sqla_user_finder import SqlaUserFinder
 from app.base.outbound.adapters.sqla_user_reader import SqlaUserReader
 from app.base.outbound.adapters.sqla_user_tx_storage import SqlaUserTxStorage
 from app.base.outbound.adapters.system_utc_timer import SystemUtcTimer
+from app.shared.main.config.settings import StorageSettings
 
 
 class CoreProvider(Provider):
@@ -126,6 +140,64 @@ class CoreProvider(Provider):
     # since it stages background handlers into the outbox instead of
     # publishing to Celery directly.
     event_dispatcher = provide(HybridEventDispatcher, provides=EventDispatcher)
+
+    # A user's private documents (docs/plans/12-file-storage.md, Step 6; FIL.D3.US.J2.A1 to A4).
+    # FileStorage and FileInspector come from shared's SharedStorageProvider.
+    user_document_repository = provide(SqlaUserDocumentRepository, provides=UserDocumentRepository)
+    user_document_reader = provide(SqlaUserDocumentReader, provides=UserDocumentReader)
+    delete_my_document = provide(DeleteMyDocument)
+    list_my_documents = provide(ListMyDocuments)
+    download_my_document = provide(DownloadMyDocument)
+
+    @provide
+    def provide_upload_my_document(
+        self,
+        current_user_service: CurrentUserService,
+        file_storage: FileStorage,
+        file_inspector: FileInspector,
+        user_document_repository: UserDocumentRepository,
+        transaction_manager: TransactionManager,
+        utc_timer: UtcTimer,
+        settings: StorageSettings,
+    ) -> UploadMyDocument:
+        # The limits reach core as plain numbers: base's core may not read shared's settings.
+        return UploadMyDocument(
+            current_user_service=current_user_service,
+            file_storage=file_storage,
+            file_inspector=file_inspector,
+            user_document_repository=user_document_repository,
+            transaction_manager=transaction_manager,
+            utc_timer=utc_timer,
+            max_document_bytes=settings.DOCUMENT_MAX_BYTES,
+            max_documents=settings.DOCUMENTS_MAX,
+        )
+
+    # My profile picture (docs/plans/12-file-storage.md, Step 7; FIL.D1.US.J1.A1, A3).
+    delete_my_image = provide(DeleteMyImage)
+
+    @provide
+    def provide_upload_my_image(
+        self,
+        current_user_service: CurrentUserService,
+        file_storage: FileStorage,
+        file_inspector: FileInspector,
+        transaction_manager: TransactionManager,
+        utc_timer: UtcTimer,
+        settings: StorageSettings,
+    ) -> UploadMyImage:
+        # The limit reaches core as a plain number: base's core may not read shared's settings.
+        return UploadMyImage(
+            current_user_service=current_user_service,
+            file_storage=file_storage,
+            file_inspector=file_inspector,
+            transaction_manager=transaction_manager,
+            utc_timer=utc_timer,
+            max_image_bytes=settings.IMAGE_MAX_BYTES,
+        )
+
+    # A deleted account's files (docs/plans/12-file-storage.md, Step 10; Decision 18): its handler,
+    # subscribed in BASE_WEB_SUBSCRIPTIONS, runs here inline when Celery is off.
+    delete_account_files = provide(DeleteAccountFiles)
 
     @provide(scope=Scope.REQUEST)
     async def provide_handler_registry(

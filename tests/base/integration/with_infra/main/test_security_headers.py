@@ -103,6 +103,9 @@ async def test_a_refusal_from_the_body_limit_carries_the_security_headers() -> N
     app = _make_app(rate_limit_settings=RateLimitSettings(MAX_BODY_BYTES=1024))
 
     async with _running_client(app) as client:
+        # With its CSRF token, so the login reaches its body limit: without it, the CSRF check
+        # refuses it first (docs/plans/12-file-storage.md, Decisions 28 and 29).
+        await follow_csrf_contract(client)
         response = await client.post(LOG_IN_ENDPOINT, json={"identifier": "nobody", "password": "x" * 2048})
 
     assert response.status_code == 413

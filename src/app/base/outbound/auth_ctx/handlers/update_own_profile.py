@@ -9,6 +9,7 @@ from app.base.core.common.entities.user import User
 from app.base.core.common.events.domain_event import DomainEvent
 from app.base.core.common.events.user_profile_updated import UserProfileUpdatedEvent
 from app.base.core.common.ports.event_dispatcher import EventDispatcher
+from app.base.core.common.ports.file_links import FileLinks
 from app.base.core.common.sentinels import OMITTED, Omitted, apply_when_present
 from app.base.core.common.services.user import UserService
 from app.base.core.common.value_objects.description import Description
@@ -16,7 +17,7 @@ from app.base.core.common.value_objects.email import Email
 from app.base.core.common.value_objects.phone_number import PhoneNumber
 from app.base.core.common.value_objects.raw_password import RawPassword
 from app.base.core.common.value_objects.username import Username
-from app.base.core.queries.models.user import UserQm
+from app.base.core.queries.models.own_profile import OwnProfileQm, own_profile_from
 from app.base.outbound.auth_ctx.exceptions import ReAuthenticationError
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,7 @@ class UpdateOwnProfile:
         flusher: Flusher,
         transaction_manager: TransactionManager,
         event_dispatcher: EventDispatcher,
+        file_links: FileLinks,
     ) -> None:
         self._current_user_service = current_user_service
         self._user_service = user_service
@@ -58,8 +60,10 @@ class UpdateOwnProfile:
         self._flusher = flusher
         self._transaction_manager = transaction_manager
         self._event_dispatcher = event_dispatcher
+        # The images' links, for the answer (docs/plans/12-file-storage.md, Decisions 33 and 34).
+        self._file_links = file_links
 
-    async def execute(self, request: UpdateOwnProfileRequest) -> UserQm:
+    async def execute(self, request: UpdateOwnProfileRequest) -> OwnProfileQm:
         logger.info("Update own profile: started.")
 
         current_user = await self._current_user_service.get_current_user(for_update=True)
@@ -113,17 +117,9 @@ class UpdateOwnProfile:
         await self._event_dispatcher.dispatch(events)
 
         logger.info("Update own profile: done.")
-        return UserQm(
-            id=current_user.id_,
-            username=current_user.username.value,
-            email=current_user.email.value,
-            phone_number=current_user.phone_number.value,
-            role=current_user.role.value,
-            is_active=current_user.is_active,
-            created_at=current_user.created_at.value,
-            updated_at=current_user.updated_at.value,
-            description=current_user.description.value if current_user.description is not None else None,
-        )
+        # The whole profile, picture included, whatever was edited (docs/plans/12-file-storage.md,
+        # Decision 33), as GetOwnProfile answers it.
+        return own_profile_from(current_user, self._file_links)
 
     async def _reauthenticate(self, user: User, current_password: str | None) -> None:
         if current_password is None:

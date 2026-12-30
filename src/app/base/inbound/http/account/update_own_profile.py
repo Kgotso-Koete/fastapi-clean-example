@@ -15,7 +15,7 @@ from app.base.core.commands.exceptions import (
 )
 from app.base.core.common.authorization.exceptions import AuthorizationError
 from app.base.core.common.exceptions import BusinessTypeError
-from app.base.core.queries.models.user import UserQm
+from app.base.core.queries.models.own_profile import OwnProfileQm
 from app.base.inbound.http.errors.callbacks import log_info
 from app.base.inbound.http.errors.router import make_error_aware_router
 from app.base.inbound.http.errors.rules import HTTP_503_SERVICE_UNAVAILABLE_RULE
@@ -97,7 +97,7 @@ def make_update_own_profile_router(*, cookie_name: str) -> APIRouter:
             Body(openapi_examples=UPDATE_OWN_PROFILE_EXAMPLES),
         ],
         handler: FromDishka[UpdateOwnProfile],
-    ) -> UserQm:
+    ) -> OwnProfileQm:
         request = UpdateOwnProfileRequest(
             username=omit_if_missing(request_schema.username),
             email=omit_if_missing(request_schema.email),

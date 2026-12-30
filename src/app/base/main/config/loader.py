@@ -24,7 +24,7 @@ from app.base.main.config.settings import (
     SqlaSettings,
 )
 from app.modules.organizations.main.config.settings import OrganizationSettings
-from app.shared.main.config.settings import EmailSettings
+from app.shared.main.config.settings import EmailSettings, StorageSettings
 
 BASE_DIR: Final[Path] = Path(__file__).resolve().parents[5]
 _ENV_FILE: Final[Path] = BASE_DIR.joinpath(".env")
@@ -126,6 +126,10 @@ class ElasticsearchEnvConfig(BaseSettings, ElasticsearchSettings):
     model_config = _DEFAULT_CONFIG_DICT | SettingsConfigDict(env_prefix="ELASTICSEARCH_")
 
 
+class StorageEnvConfig(BaseSettings, StorageSettings):
+    model_config = _DEFAULT_CONFIG_DICT | SettingsConfigDict(env_prefix="STORAGE_")
+
+
 def load_app_settings() -> AppSettings:
     return _load_settings(AppEnvConfig)
 
@@ -205,3 +209,61 @@ def load_search_settings() -> SearchSettings:
 
 def load_elasticsearch_settings() -> ElasticsearchSettings:
     return _load_settings(ElasticsearchEnvConfig)
+
+
+# File storage (docs/plans/12-file-storage.md, Step 4): shared's settings, loaded here with every
+# other setting, as EmailSettings are.
+class MissingStorageSettingsError(RuntimeError):
+    """
+    Raised at start-up when an S3 provider (STORAGE_BACKEND=aws, r2 or s3-compatible) is set without
+    a setting the S3 adapter can't work without (docs/plans/12-file-storage.md, Step 11; Decision
+    41). It names every missing setting at once, and never a value, since the secret key is among
+    them (docs/plans/17-security.md, Decision 89).
+    """
+
+
+class ConflictingStorageSettingsError(RuntimeError):
+    """
+    Raised at start-up when STORAGE_BACKEND=aws is given an endpoint (Decision 41): left over from R2,
+    say, it would send AWS keys to another service. It names the setting, never its value.
+    """
+
+
+# What the S3 adapter can't work without, with any provider: both buckets, the public address, and
+# the keys. The region has a working default (us-east-1).
+_REQUIRED_S3_SETTINGS: Final[tuple[str, ...]] = (
+    "S3_PUBLIC_BUCKET",
+    "S3_PRIVATE_BUCKET",
+    "S3_PUBLIC_BASE_URL",
+    "S3_ACCESS_KEY_ID",
+    "S3_SECRET_ACCESS_KEY",
+)
+
+# The providers whose address boto3 can't work out, so it must be given (Decision 41).
+_PROVIDERS_NEEDING_AN_ENDPOINT: Final[frozenset[str]] = frozenset({"r2", "s3-compatible"})
+
+
+def load_storage_settings() -> StorageSettings:
+    settings = _load_settings(StorageEnvConfig)
+    # Checked here, where every program loads these settings (the web app, the public API, the
+    # worker), so a half-configured S3 stops the app at once rather than at the first upload.
+    if settings.BACKEND == "local":
+        return settings
+    backend = f"STORAGE_BACKEND={settings.BACKEND}"
+    required = _REQUIRED_S3_SETTINGS
+    if settings.BACKEND in _PROVIDERS_NEEDING_AN_ENDPOINT:
+        required = ("S3_ENDPOINT_URL", *required)
+    missing = [f"STORAGE_{name}" for name in required if not getattr(settings, name)]
+    if missing:
+        raise MissingStorageSettingsError(
+            f"Refusing to start with {backend}, because these settings are empty: "
+            + ", ".join(missing)
+            + " (docs/plans/12-file-storage.md, Step 11)."
+        )
+    if settings.BACKEND == "aws" and settings.S3_ENDPOINT_URL:
+        raise ConflictingStorageSettingsError(
+            f"Refusing to start with {backend} and a STORAGE_S3_ENDPOINT_URL: AWS needs none, since its"
+            " address comes from STORAGE_S3_REGION. An endpoint means STORAGE_BACKEND=r2 or s3-compatible"
+            " (docs/plans/12-file-storage.md, Decision 41)."
+        )
+    return settings
