@@ -6,6 +6,7 @@ import pytest
 from app.base.core.common.entities.types_ import UserId
 from app.base.core.common.value_objects.description import Description
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
+from app.base.core.common.value_objects.visibility import Visibility
 from app.modules.organizations.core.common.entities.organization import Organization, OrganizationId
 from app.modules.organizations.core.common.value_objects.organization_name import OrganizationName
 
@@ -57,3 +58,12 @@ def test_organization_retains_the_fields_it_was_constructed_with() -> None:
     assert sut.description == Description("Earth's mightiest heroes.")
     assert sut.created_by_user_id == creator_id
     assert sut.created_at == created_at
+
+
+@pytest.mark.story("PUB.D1.OM.J1.A1")
+def test_a_new_organization_is_private() -> None:
+    # Every organization starts private (docs/plans/18-public-profiles.md, Decisions 3 and 4):
+    # nobody outside it sees anything until an Owner or Admin chooses otherwise.
+    sut = _create_organization()
+
+    assert sut.visibility is Visibility.PRIVATE

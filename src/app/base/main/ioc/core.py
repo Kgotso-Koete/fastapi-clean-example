@@ -4,6 +4,7 @@ from typing import Any
 from dishka import AsyncContainer, Provider, Scope, provide
 
 from app.base.core.commands.activate_user import ActivateUser
+from app.base.core.commands.change_my_profile_visibility import ChangeMyProfileVisibility
 from app.base.core.commands.create_user import CreateUser
 from app.base.core.commands.deactivate_user import DeactivateUser
 from app.base.core.commands.delete_my_document import DeleteMyDocument
@@ -13,6 +14,7 @@ from app.base.core.commands.ports.flusher import Flusher
 from app.base.core.commands.ports.outbox_repository import OutboxRepository
 from app.base.core.commands.ports.transaction_manager import TransactionManager
 from app.base.core.commands.ports.user_document_repository import UserDocumentRepository
+from app.base.core.commands.ports.user_profile_visibility_repository import UserProfileVisibilityRepository
 from app.base.core.commands.ports.user_tx_storage import UserTxStorage
 from app.base.core.commands.ports.utc_timer import UtcTimer
 from app.base.core.commands.revoke_admin import RevokeAdmin
@@ -35,8 +37,10 @@ from app.base.core.common.ports.user_finder import UserFinder
 from app.base.core.common.services.user import UserService
 from app.base.core.queries.download_my_document import DownloadMyDocument
 from app.base.core.queries.get_own_profile import GetOwnProfile
+from app.base.core.queries.get_public_user_profile import GetPublicUserProfile
 from app.base.core.queries.list_my_documents import ListMyDocuments
 from app.base.core.queries.list_users import ListUsers
+from app.base.core.queries.ports.public_user_profile_reader import PublicUserProfileReader
 from app.base.core.queries.ports.user_document_reader import UserDocumentReader
 from app.base.core.queries.ports.user_reader import UserReader
 from app.base.main.config.settings import PasswordHasherSettings
@@ -51,10 +55,12 @@ from app.base.outbound.adapters.bcrypt_password_hasher import (
 from app.base.outbound.adapters.hybrid_event_dispatcher import HybridEventDispatcher
 from app.base.outbound.adapters.sqla_flusher import SqlaFlusher
 from app.base.outbound.adapters.sqla_outbox_repository import SqlaOutboxRepository
+from app.base.outbound.adapters.sqla_public_user_profile_reader import SqlaPublicUserProfileReader
 from app.base.outbound.adapters.sqla_transaction_manager import SqlaTransactionManager
 from app.base.outbound.adapters.sqla_user_document_reader import SqlaUserDocumentReader
 from app.base.outbound.adapters.sqla_user_document_repository import SqlaUserDocumentRepository
 from app.base.outbound.adapters.sqla_user_finder import SqlaUserFinder
+from app.base.outbound.adapters.sqla_user_profile_visibility_repository import SqlaUserProfileVisibilityRepository
 from app.base.outbound.adapters.sqla_user_reader import SqlaUserReader
 from app.base.outbound.adapters.sqla_user_tx_storage import SqlaUserTxStorage
 from app.base.outbound.adapters.system_utc_timer import SystemUtcTimer
@@ -198,6 +204,16 @@ class CoreProvider(Provider):
     # A deleted account's files (docs/plans/12-file-storage.md, Step 10; Decision 18): its handler,
     # subscribed in BASE_WEB_SUBSCRIPTIONS, runs here inline when Celery is off.
     delete_account_files = provide(DeleteAccountFiles)
+
+    # Public profiles (docs/plans/18-public-profiles.md): web only. A person's choice, kept beside
+    # the original author's User (Step 10; Decisions 4 and 13).
+    user_profile_visibility_repository = provide(
+        SqlaUserProfileVisibilityRepository, provides=UserProfileVisibilityRepository
+    )
+    change_my_profile_visibility = provide(ChangeMyProfileVisibility)
+    # Reading a public person (Steps 11 to 13; Decision 12).
+    public_user_profile_reader = provide(SqlaPublicUserProfileReader, provides=PublicUserProfileReader)
+    get_public_user_profile = provide(GetPublicUserProfile)
 
     @provide(scope=Scope.REQUEST)
     async def provide_handler_registry(

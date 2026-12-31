@@ -30,6 +30,7 @@ from app.base.core.common.value_objects.storage_key import StorageKey
 from app.base.core.common.value_objects.stored_file import StoredFile
 from app.base.core.common.value_objects.stored_file_name import StoredFileName
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
+from app.base.core.common.value_objects.visibility import Visibility
 from app.modules.organizations.core.common.entities.organization import Organization, OrganizationId
 from app.modules.organizations.core.common.entities.organization_document import (
     OrganizationDocument,
@@ -71,6 +72,10 @@ class SeedOrganization:
     # The owner's own membership row, also fixed, so the Step 7 human checks
     # (the last owner can't leave or be demoted) can name it in a curl.
     owner_membership_id: UUID
+    # Who may see its public profile (docs/plans/18-public-profiles.md, Step 14): private unless
+    # said otherwise, as for every organization; the Avengers are public, so a visitor can try one
+    # of each straight after `make upd`.
+    visibility: Visibility = Visibility.PRIVATE
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +106,7 @@ SEED_ORGANIZATIONS: list[SeedOrganization] = [
         "Earth's mightiest heroes.",
         "tony-stark",
         UUID("c0000000-0000-4000-8000-000000000001"),
+        visibility=Visibility.PUBLIC,
     ),
     SeedOrganization(
         SEED_ORG_X_MEN,
@@ -264,6 +270,7 @@ async def _seed_organization(
             description=Description(seed.description),
             created_by_user_id=owner_id,
             created_at=now,
+            visibility=seed.visibility,
         )
     )
     session.add(

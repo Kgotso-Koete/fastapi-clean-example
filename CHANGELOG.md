@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2026-12-31: Public profiles, for organizations and people who choose them
+
+Everything in the public profiles plan (`docs/plans/18-public-profiles.md`), built test-first on autopilot at the human maintainer's request, with every design decision the agent took listed in the plan for review ("Decisions taken on autopilot"). All 10 stories in `docs/plans/user-stories/18-public-profiles-user-stories.md` are built.
+
+### Added
+- **An organization's public profile,** `GET /api/v1/public-profiles/organizations/{id}/`, open to anyone with no account: its id, name, description and images, and nothing else. Its Owner or an Admin makes it public, or private again, with `PUT /api/v1/organizations/{id}/visibility/` (`{"visibility": "public"}` or `"private"`); a Member gets `403`, anyone else `404`.
+- **A person's public profile,** `GET /api/v1/public-profiles/users/{username}/`, open to anyone: their username, description and picture, and nothing else. They make it public, or private again, with `PUT /api/v1/account/profile/visibility/`.
+- **Everything starts private,** the organizations and accounts that existed before included, and a private, deactivated or missing profile answers the same `404`, `{"code": "HTTP_404_NOT_FOUND", "message": "Profile not found."}`, byte for byte, for organizations and people alike.
+- **`Visibility`,** a two-value choice, `private` or `public`, in base's core, with room for a third.
+- **Two migrations:** a `visibility` column on `organizations` (default `private`), and a `user_profile_visibilities` table beside `users`, so the original author's `User` doesn't change (`AGENTS.md` Clause 10.1); a deleted account's row goes with it.
+- **Seed data:** the Avengers and tony-stark are public; every other organization and account stays private.
+- The agent generated both migrations with `make migration` itself, an exception for plan 18 only that the human maintainer granted (the plan's Decision 16); `AGENTS.md`'s rule that only the human maintainer runs it is unchanged.
+
+### Changed
+- **`AGENTS.md` Clause 6.15, the ladder of Design: a hierarchy** (new): stories, then the plan, then the design commit, then build and test; what build and test teach sends the work back up to the story or the plan, changed there visibly before it climbs down again. Clause 8.6, the ladder of Verification, is now also called a hierarchy, and both point to the hierarchy of problems in `HUMANS.md` section 5.
+- **Plan 12's human checks 2.3 and 7.5 show the uploaded picture's answer whole** (`| tee <file> | python3 -m json.tool`) instead of only saving it to a file, found while running plan 18's checks (`AGENTS.md` Clauses 6.14 and 9.9).
+
 ## [0.23.0] - 2026-12-30: File storage, on disk, AWS S3 or Cloudflare R2
 
 Everything in the file storage plan (`docs/plans/12-file-storage.md`), built test-first: Steps 1 to 13, Decisions 28 to 42 added along the way. All 23 stories in `docs/plans/user-stories/12-file-storage-user-stories.md` are built.

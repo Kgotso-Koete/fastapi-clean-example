@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from app.base.inbound.http.account.router import make_account_router
 from app.base.inbound.http.errors.openapi_responses import SERVER_ERROR_RESPONSES
+from app.base.inbound.http.public_profiles.router import make_public_profiles_router
 from app.base.inbound.http.users.router import make_users_router
 
 
@@ -24,6 +25,8 @@ def make_v1_router(
         )
     )
     router.include_router(make_users_router(cookie_name=cookie_name))
+    # A person's public profile, which anyone may read (docs/plans/18-public-profiles.md, Step 13).
+    router.include_router(make_public_profiles_router())
     # The modules' private routers (docs/plans/16-modular-monolith.md, "The registry"):
     # base's inbound may not import a module (unit-order), so the composition root
     # builds them from the registered units and passes them in. They come after

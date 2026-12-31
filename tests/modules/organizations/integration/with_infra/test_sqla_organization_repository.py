@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,6 +9,7 @@ from app.base.core.common.entities.types_ import UserId
 from app.base.core.common.services.user import UserService
 from app.base.core.common.value_objects.description import Description
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
+from app.base.core.common.value_objects.visibility import Visibility
 from app.modules.organizations.core.common.entities.organization import Organization, OrganizationId
 from app.modules.organizations.core.common.entities.organization_membership import (
     OrganizationMembership,
@@ -109,6 +111,53 @@ async def test_add_then_get_by_id_round_trips(
     assert found.description == Description("Earth's mightiest heroes.")
     assert found.created_by_user_id == user_id
     assert found.created_at == organization.created_at
+
+
+@pytest.mark.asyncio
+@pytest.mark.story("PUB.D1.OM.J1.A1")
+async def test_visibility_is_stored_and_read_back(
+    it_session: AsyncSession,
+    it_user_service: UserService,
+) -> None:
+    # docs/plans/18-public-profiles.md, Step 3: the organizations table's visibility column,
+    # written by the commit and wrapped back in Visibility on load.
+    user_id = await _persist_user(it_session, it_user_service)
+    sut = SqlaOrganizationRepository(it_session)
+    organization = await _persist_organization(it_session, sut, created_by_user_id=user_id)
+    organization.visibility = Visibility.PUBLIC
+    await it_session.commit()
+    it_session.expunge_all()
+
+    found = await sut.get_by_id(organization.id_)
+
+    assert found is not None
+    assert found.visibility is Visibility.PUBLIC
+
+
+@pytest.mark.asyncio
+@pytest.mark.story("PUB.D1.OM.J1.A1")
+async def test_a_row_written_without_a_visibility_is_private(
+    it_session: AsyncSession,
+    it_user_service: UserService,
+) -> None:
+    # The organizations that existed before plan 18 have no visibility of their own: the column's
+    # database default, 'private', gives them one (Step 3). A raw INSERT that leaves the column
+    # out stands in for them.
+    user_id = await _persist_user(it_session, it_user_service)
+    organization_id = create_organization_id()
+    await it_session.execute(
+        text(
+            "INSERT INTO organizations (id, name, description, created_by_user_id, created_at) "
+            "VALUES (:id, 'Old Avengers', 'From before plan 18.', :user_id, now())"
+        ),
+        {"id": organization_id, "user_id": user_id},
+    )
+    await it_session.commit()
+
+    found = await SqlaOrganizationRepository(it_session).get_by_id(organization_id)
+
+    assert found is not None
+    assert found.visibility is Visibility.PRIVATE
 
 
 @pytest.mark.asyncio

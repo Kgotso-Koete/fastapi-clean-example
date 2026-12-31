@@ -23,6 +23,7 @@ from app.base.core.common.ports.user_finder import UserFinder
 from app.base.outbound.search_backend import SearchBackend
 from app.modules.organizations.core.commands.accept_organization_invitation import AcceptOrganizationInvitation
 from app.modules.organizations.core.commands.change_organization_member_role import ChangeOrganizationMemberRole
+from app.modules.organizations.core.commands.change_organization_visibility import ChangeOrganizationVisibility
 from app.modules.organizations.core.commands.create_organization import CreateOrganization
 from app.modules.organizations.core.commands.decline_organization_invitation import DeclineOrganizationInvitation
 from app.modules.organizations.core.commands.delete_organization import DeleteOrganization
@@ -50,6 +51,7 @@ from app.modules.organizations.core.common.ports.membership_export_reader import
 from app.modules.organizations.core.common.ports.organization_search_index import OrganizationSearchIndex
 from app.modules.organizations.core.queries.download_organization_document import DownloadOrganizationDocument
 from app.modules.organizations.core.queries.export_my_memberships import ExportMyMemberships
+from app.modules.organizations.core.queries.get_public_organization_profile import GetPublicOrganizationProfile
 from app.modules.organizations.core.queries.list_my_invitations import ListMyInvitations
 from app.modules.organizations.core.queries.list_my_organizations import ListMyOrganizations
 from app.modules.organizations.core.queries.list_organization_documents import ListOrganizationDocuments
@@ -57,6 +59,9 @@ from app.modules.organizations.core.queries.list_organization_members import Lis
 from app.modules.organizations.core.queries.ports.organization_document_reader import OrganizationDocumentReader
 from app.modules.organizations.core.queries.ports.organization_reader import OrganizationReader
 from app.modules.organizations.core.queries.ports.organization_search import OrganizationSearch
+from app.modules.organizations.core.queries.ports.public_organization_profile_reader import (
+    PublicOrganizationProfileReader,
+)
 from app.modules.organizations.core.queries.search_my_organizations import SearchMyOrganizations
 from app.modules.organizations.main.config.settings import OrganizationSettings
 from app.modules.organizations.outbound.adapters.elasticsearch_organization_search import (
@@ -213,6 +218,14 @@ class OrganizationsWebProvider(Provider):
     # when CELERY_ENABLED=false (the worker builds it otherwise: OrganizationsWorkerProvider).
     request_membership_export_email = provide(RequestMembershipExportEmail)
     email_membership_export = provide(EmailMembershipExport)
+
+    # Public profiles (docs/plans/18-public-profiles.md): web only. Changing who may see an
+    # organization's profile (Step 4).
+    change_organization_visibility = provide(ChangeOrganizationVisibility)
+    # Reading a public organization (Steps 5 to 7): the same adapter as OrganizationReader, behind
+    # its own port (Decision 12).
+    public_organization_profile_reader = provide(SqlaOrganizationReader, provides=PublicOrganizationProfileReader)
+    get_public_organization_profile = provide(GetPublicOrganizationProfile)
     # Its part in deleting an account (Step 5d; Decision 79), listed in main/module.py's
     # ACCOUNT_DELETION_PARTICIPANTS, which base's AccountDeletionProvider builds from here.
     account_deletion_participant = provide(SqlaAccountDeletionParticipant)

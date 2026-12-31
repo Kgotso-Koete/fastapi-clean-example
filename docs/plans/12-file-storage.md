@@ -597,6 +597,7 @@ Each step lists the tests written first (RED) and the production files written s
   - **The human maintainer's first run (2026-12-30) met what the simulation couldn't:** check 1.5 answered `401`, 7 minutes after 1.4, because a login ends after 5 idle minutes and a script takes seconds per step. Setup step 1 now sets `SESSION_TTL_MIN=60`.
   - **The human maintainer's run passed (2026-12-30):** Setup and checks 1 to 6 on the disk, then check 7 on AWS S3, each result as its Expect line says. Switching `.secrets` to AWS cost two tries (the provider's `STORAGE_S3_*` lines left commented out, then `LOCALSTACK_ENABLED=true` beside `STORAGE_BACKEND=aws`), and the R2-only block of step 7.6 was run on AWS, where its `dig` answered an alias first. So check 7 now opens with a box giving each backend's exact `.secrets` lines, each step's results are split by backend, the R2-only block says to skip it on the others and keeps only address lines from `dig`, and a box before step 7.13 gives the lines that put the disk back. `env.example` now lists every name `.secrets` may set (`SESSION_TTL_MIN`, `STORAGE_S3_ACCESS_KEY_ID`, `STORAGE_S3_SECRET_ACCESS_KEY` and `LOCALSTACK_AUTH_TOKEN` were only in comments) and opens with what goes in `.secrets`.
   - **The pre-commit `make test-docker` (2026-12-30): 1 failed, 2121 passed, 32 skipped.** The failure was a test that depended on the developer's `.secrets`: the public API's fixture, `it_public_app` (`tests/base/integration/with_infra/api_keys/conftest.py`), built its app with storage settings read from `.env`, while the web app's used the test's own disk folder (`it_storage_settings`). With `.secrets` left on R2, the public list's picture links pointed at R2 and the web app's at `/files/`. The fixture now passes `it_storage_settings` too. With `.secrets` still on R2, `make test-docker-file path=tests/modules/organizations/integration/with_infra`: 166 passed, 4 skipped (`logs/plan12-public-app-storage-orgs.log`); `make test-docker-file path=tests/base/integration/with_infra/api_keys`: 53 passed (`logs/plan12-public-app-storage-api-keys.log`). Then, at the human maintainer's choice, the full `make test-docker` again: 2122 passed, 32 skipped, then the 19 migration tests passed; every `FIL` story's count matches the stories file (`logs/plan12-precommit-make-test-docker-2.log`).
+  - **Found in plan 18's human checks (2026-12-31):** steps 2.3 and 7.5 saved the upload's answer to a file with `-o` and showed only its status code (and, in 7.5, its link), so the new picture was never seen whole (`AGENTS.md` Clauses 6.14 and 9.9). Both now print it with `| tee <file> | python3 -m json.tool`: shown whole and still kept, since the id and link are new each run and later steps read them from the file. 7.5's `echo` went, the link being in the answer. The agent ran Setup 4 and check 2 again on the disk (`logs/plan12-sim-check2-v2.log`): as expected. Step 7.5 needs a bucket and was not run again; its command is the same pipe as 2.3's.
   - **The first commit attempt (2026-12-30) failed the `typos` hook** on nine words neither `make check` nor `make test-docker` checks. Seven were reworded: "select-in loading" in two comments and two plan lines, "PNG pictures", and the accented test file name `café` became `résumé` in `test_stored_file_name.py` and `test_my_documents.py` (20 and 12 passed). SQLAlchemy's `lazy="selectin"` can't be reworded, so `pyproject.toml`'s `[tool.typos]` names it a word, by the human maintainer's exception to `AGENTS.md` Clause 7.10. Then `typos` over the repository found nothing (`logs/plan12-typos-repo-2.log`), and `make check` passed: 1558 (`logs/plan12-typos-make-check.log`). `AGENTS.md` Clause 8.6(d) now has the agent run the commit's own checks, spelling among them, before the human checks.
 - **Decision 42 (the human maintainer, 2026-12-26): the disk storage lives on a named Docker volume, `file_storage`, at `/srv/storage`** (Option 1, 8/10). Found by the simulation: the image runs as `runner`, and Compose mounts the project folder over `/code`, which `runner` can't write, so with the default `STORAGE_BACKEND=local` the seed's first file failed and the app restarted in a loop; the tests never write to the real folder (`it_storage_settings` uses a temporary one). `app` and `worker` mount the volume and get `STORAGE_LOCAL_ROOT=/srv/storage`; one Dockerfile line makes the folder `runner`'s, which a new volume takes on. Files then sit where a deployment keeps data and survive `make down`; an operator lists them inside the `app` container, `docker compose -p <APP_SERVICE_NAME> exec -T app ls -R /srv/storage`. Rejected: `docker_env.sh` making `var/storage` writable by everyone (5/10: files only `sudo` can delete, and a weak default), and building `runner` with the developer's user number (6/10: a deeper change to the original author's Dockerfile, and a build setting per machine).
   - **Cycle 12d: done.** RED: `uv run pytest tests/base/unit/main/test_docker_compose_file_storage_volume.py -v`: 4 failed, the volume, the setting and the Dockerfile line not there yet (`logs/plan12-step12d-red.log`). GREEN: the same command, 4 passed (FIL.D7.OP.J1.A1: 4/4 (BU)) (`logs/plan12-step12d-green.log`). Then `make check`: 1557 passed (`logs/plan12-step12d-make-check.log`).
@@ -888,19 +889,21 @@ The checks start here. They run once, all together, in order, at the end of the 
    ```shell
    # CHECK 2.3: wade uploads his picture
    curl -sS -X POST http://localhost:8000/api/v1/account/images/ \
-     -o /tmp/check-2-upload.json \
-     -w '%{http_code}\n' \
+     -w '%{stderr}%{http_code}\n' \
      -b /tmp/wade-wilson.cookies \
      -c /tmp/wade-wilson.cookies \
      -H "X-CSRF-Token: $CSRF_TOKEN" \
-     -F "file=@/tmp/check-picture.png;type=image/png"
+     -F "file=@/tmp/check-picture.png;type=image/png" \
+     | tee /tmp/check-2-upload.json \
+     | python3 -m json.tool
    IMAGE_ID=$(jq -r .id /tmp/check-2-upload.json)
    IMAGE_URL=$(jq -r .url /tmp/check-2-upload.json)
    ```
-   - `-o` saves the answer; `-w '%{http_code}\n'` prints the status code; `-F "file=@…;type=…"` sends the file in the form's `file` field.
-   - Each `jq -r` reads one field out of the saved answer, kept in a shell variable.
+   - `-w '%{stderr}%{http_code}\n'` prints the status code on its own line; `-F "file=@…;type=…"` sends the file in the form's `file` field.
+   - `| tee /tmp/check-2-upload.json` saves the answer to a file and passes it on; `| python3 -m json.tool` prints it one field per line, so the answer is seen whole as well as kept.
+   - Each `jq -r` reads one field out of the saved answer, kept in a shell variable: the id and the link are new each run, so the later steps take them from here.
 
-   Expect `201`. **Prove** it is in wade's profile:
+   Expect `201`, then the new picture whole: an `"id"`, a `"url"` starting `/files/public/users/e0000000-0000-4000-8000-000000000006/images/` and ending in a random name and `.png`, `"filename": "check-picture.png"`, `"content_type": "image/png"`, a `size_bytes`, a `sha256`, `"width": 64`, `"height": 48`, `"position": 0`, `created_at`. **Prove** it is in wade's profile:
    ```shell
    # CHECK 2.4: wade's profile, after the upload
    curl -sS http://localhost:8000/api/v1/account/profile/ \
@@ -1487,23 +1490,24 @@ The checks start here. They run once, all together, in order, at the end of the 
    ```
    - A CSRF token for a fresh cookie file (`-c` starts it; `| jq -r .csrf_token` takes the token out; `CSRF_TOKEN=$( … )` keeps it), the login (`-X POST`; `-w '%{stderr}%{http_code}\n'` prints the status code on its own line; `-b` and `-c` send and save the cookie file; `-H` adds a header; `-d` is the body; `| python3 -m json.tool` prints the JSON one field per line), then a fresh token for the new session.
 
-   Expect `200` and `"username": "wade-wilson"`. Wade uploads Setup's picture, then shows its link (a public address, not a secret):
+   Expect `200` and `"username": "wade-wilson"`. Wade uploads Setup's picture, and the answer, its link included, is shown whole (the link is a public address, not a secret):
    ```shell
    # CHECK 7.5: wade uploads his picture to the bucket
    curl -sS -X POST http://localhost:8000/api/v1/account/images/ \
-     -o /tmp/check-7-picture.json \
-     -w '%{http_code}\n' \
+     -w '%{stderr}%{http_code}\n' \
      -b /tmp/wade-wilson.cookies \
      -c /tmp/wade-wilson.cookies \
      -H "X-CSRF-Token: $CSRF_TOKEN" \
-     -F "file=@/tmp/check-picture.png;type=image/png"
+     -F "file=@/tmp/check-picture.png;type=image/png" \
+     | tee /tmp/check-7-picture.json \
+     | python3 -m json.tool
    IMAGE_URL=$(jq -r .url /tmp/check-7-picture.json)
-   echo "$IMAGE_URL"
    ```
-   - `-o` saves the answer; `-w '%{http_code}\n'` prints the status code; `-F "file=@…;type=…"` sends the file in the form's `file` field.
-   - `jq -r .url` reads the link out of the saved answer; `IMAGE_URL=$( … )` keeps it; `echo` shows it.
+   - `-w '%{stderr}%{http_code}\n'` prints the status code on its own line; `-F "file=@…;type=…"` sends the file in the form's `file` field.
+   - `| tee /tmp/check-7-picture.json` saves the answer to a file and passes it on; `| python3 -m json.tool` prints it one field per line, so the answer is seen whole as well as kept.
+   - `jq -r .url` reads the link out of the saved answer; `IMAGE_URL=$( … )` keeps it for the next step, since the name is new each run.
 
-   Expect `201`, then step 7.3's `STORAGE_S3_PUBLIC_BASE_URL` followed by `/users/e0000000-0000-4000-8000-000000000006/images/`, a random name and `.png` (on LocalStack, `http://s3.localhost.localstack.cloud:4566/public-files/users/e0000000-0000-4000-8000-000000000006/images/…png`). Open it with no cookie, straight from the bucket, and compare it with the file sent:
+   Expect `201`, then the new picture whole: an `"id"`, `"filename": "check-picture.png"`, `"content_type": "image/png"`, a `size_bytes`, a `sha256`, `"width": 64`, `"height": 48`, `"position": 0`, `created_at`, and a `"url"` made of step 7.3's `STORAGE_S3_PUBLIC_BASE_URL` followed by `/users/e0000000-0000-4000-8000-000000000006/images/`, a random name and `.png` (on LocalStack, `http://s3.localhost.localstack.cloud:4566/public-files/users/e0000000-0000-4000-8000-000000000006/images/…png`). Open it with no cookie, straight from the bucket, and compare it with the file sent:
    ```shell
    # CHECK 7.6: open the picture's link without logging in, byte for byte
    rm -f /tmp/check-picture-bucket.png

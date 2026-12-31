@@ -33,7 +33,7 @@ async def with_images(
             member_count=organization["member_count"],
             created_at=organization["created_at"],
             # An organization without images has no entry, so it shows an empty list.
-            images=[_shown(image, file_links) for image in stored.get(organization["id"], [])],
+            images=[shown_image(image, file_links) for image in stored.get(organization["id"], [])],
         )
         for organization in page["organizations"]
     ]
@@ -42,7 +42,9 @@ async def with_images(
     )
 
 
-def _shown(image: StoredOrganizationImageQm, file_links: FileLinks) -> OrganizationImageQm:
+def shown_image(image: StoredOrganizationImageQm, file_links: FileLinks) -> OrganizationImageQm:
+    # Public since docs/plans/18-public-profiles.md, Step 6: the public profile shows its images
+    # the same way.
     # Every stored fact but the key, which becomes the link anyone may open the image at.
     return OrganizationImageQm(
         id=image["id"],

@@ -7,6 +7,9 @@ from app.modules.organizations.inbound.http.private_api.accept_organization_invi
 from app.modules.organizations.inbound.http.private_api.change_organization_member_role import (
     make_change_organization_member_role_router,
 )
+from app.modules.organizations.inbound.http.private_api.change_organization_visibility import (
+    make_change_organization_visibility_router,
+)
 from app.modules.organizations.inbound.http.private_api.create_organization import make_create_organization_router
 from app.modules.organizations.inbound.http.private_api.decline_organization_invitation import (
     make_decline_organization_invitation_router,
@@ -74,4 +77,6 @@ def make_organizations_router(
     router.include_router(make_organization_images_router(upload_max_body_bytes=image_upload_max_body_bytes))
     # An organization's documents (Step 9), whose upload route takes the document limit.
     router.include_router(make_organization_documents_router(upload_max_body_bytes=document_upload_max_body_bytes))
+    # Who may see the organization's public profile (docs/plans/18-public-profiles.md, Step 4).
+    router.include_router(make_change_organization_visibility_router())
     return router

@@ -8,6 +8,7 @@ from app.base.inbound.http.account.my_documents import make_my_documents_router
 from app.base.inbound.http.account.my_images import make_my_images_router
 from app.base.inbound.http.account.password_reset import make_password_reset_router
 from app.base.inbound.http.account.profile import make_get_own_profile_router
+from app.base.inbound.http.account.profile_visibility import make_profile_visibility_router
 from app.base.inbound.http.account.sign_up import make_sign_up_router
 from app.base.inbound.http.account.update_own_profile import make_update_own_profile_router
 
@@ -37,4 +38,6 @@ def make_account_router(
     router.include_router(
         make_my_images_router(cookie_name=cookie_name, upload_max_body_bytes=image_upload_max_body_bytes)
     )
+    # Who may see my profile (docs/plans/18-public-profiles.md, Step 10; PUB.D2.US.J1.A1, A2).
+    router.include_router(make_profile_visibility_router(cookie_name=cookie_name))
     return router
