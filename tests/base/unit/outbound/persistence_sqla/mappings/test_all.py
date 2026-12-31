@@ -20,7 +20,8 @@ from app.base.outbound.persistence_sqla.registry import mapper_registry
 
 # base's own tables, sorted: Identity's users and sessions, the event outbox, API keys, and the
 # abuse-limit counts (docs/plans/17-security.md, Step 1c; Decision 28), and the password-reset tokens
-# (Step 4b), and a user's private documents and images (docs/plans/12-file-storage.md, Steps 6 and 7).
+# (Step 4b), and a user's private documents and images (docs/plans/12-file-storage.md, Steps 6 and 7),
+# and who may see a person's profile (docs/plans/18-public-profiles.md, Step 8).
 BASES_OWN_TABLES = [
     "api_keys",
     "auth_sessions",
@@ -29,6 +30,7 @@ BASES_OWN_TABLES = [
     "rate_limit_buckets",
     "user_documents",
     "user_images",
+    "user_profile_visibilities",
     "users",
 ]
 

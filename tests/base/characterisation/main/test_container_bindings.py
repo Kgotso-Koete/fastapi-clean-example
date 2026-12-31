@@ -23,6 +23,7 @@ from dishka.exceptions import NoFactoryError
 from starlette.requests import Request
 
 from app.base.core.commands.activate_user import ActivateUser
+from app.base.core.commands.change_my_profile_visibility import ChangeMyProfileVisibility
 from app.base.core.commands.create_user import CreateUser
 from app.base.core.commands.deactivate_user import DeactivateUser
 from app.base.core.commands.delete_my_document import DeleteMyDocument
@@ -37,6 +38,7 @@ from app.base.core.commands.ports.outbox_repository import OutboxRepository
 from app.base.core.commands.ports.search_index_rebuilder import SearchIndexRebuilders
 from app.base.core.commands.ports.transaction_manager import TransactionManager
 from app.base.core.commands.ports.user_document_repository import UserDocumentRepository
+from app.base.core.commands.ports.user_profile_visibility_repository import UserProfileVisibilityRepository
 from app.base.core.commands.ports.user_tx_storage import UserTxStorage
 from app.base.core.commands.ports.utc_timer import UtcTimer
 from app.base.core.commands.rebuild_search_indexes import RebuildSearchIndexes
@@ -74,10 +76,12 @@ from app.base.core.common.services.user import UserService
 from app.base.core.queries.download_my_document import DownloadMyDocument
 from app.base.core.queries.get_api_key_usage_stats import GetApiKeyUsageStats
 from app.base.core.queries.get_own_profile import GetOwnProfile
+from app.base.core.queries.get_public_user_profile import GetPublicUserProfile
 from app.base.core.queries.list_api_keys import ListApiKeys
 from app.base.core.queries.list_my_documents import ListMyDocuments
 from app.base.core.queries.list_users import ListUsers
 from app.base.core.queries.ports.api_key_reader import ApiKeyReader
+from app.base.core.queries.ports.public_user_profile_reader import PublicUserProfileReader
 from app.base.core.queries.ports.user_document_reader import UserDocumentReader
 from app.base.core.queries.ports.user_reader import UserReader
 from app.base.core.queries.ports.user_search import UserSearch
@@ -120,10 +124,12 @@ from app.base.outbound.adapters.sqla_api_key_reader import SqlaApiKeyReader
 from app.base.outbound.adapters.sqla_api_key_repository import SqlaApiKeyRepository
 from app.base.outbound.adapters.sqla_flusher import SqlaFlusher
 from app.base.outbound.adapters.sqla_outbox_repository import SqlaOutboxRepository
+from app.base.outbound.adapters.sqla_public_user_profile_reader import SqlaPublicUserProfileReader
 from app.base.outbound.adapters.sqla_transaction_manager import SqlaTransactionManager
 from app.base.outbound.adapters.sqla_user_document_reader import SqlaUserDocumentReader
 from app.base.outbound.adapters.sqla_user_document_repository import SqlaUserDocumentRepository
 from app.base.outbound.adapters.sqla_user_finder import SqlaUserFinder
+from app.base.outbound.adapters.sqla_user_profile_visibility_repository import SqlaUserProfileVisibilityRepository
 from app.base.outbound.adapters.sqla_user_reader import SqlaUserReader
 from app.base.outbound.adapters.sqla_user_search import SqlaUserSearch
 from app.base.outbound.adapters.sqla_user_tx_storage import SqlaUserTxStorage
@@ -155,6 +161,7 @@ from app.modules.notifications.core.common.events.handlers.send_password_reset_e
 from app.modules.notifications.core.common.events.handlers.send_welcome_email import SendWelcomeEmail
 from app.modules.organizations.core.commands.accept_organization_invitation import AcceptOrganizationInvitation
 from app.modules.organizations.core.commands.change_organization_member_role import ChangeOrganizationMemberRole
+from app.modules.organizations.core.commands.change_organization_visibility import ChangeOrganizationVisibility
 from app.modules.organizations.core.commands.create_organization import CreateOrganization
 from app.modules.organizations.core.commands.decline_organization_invitation import DeclineOrganizationInvitation
 from app.modules.organizations.core.commands.delete_organization import DeleteOrganization
@@ -189,6 +196,7 @@ from app.modules.organizations.core.common.ports.membership_export_reader import
 from app.modules.organizations.core.common.ports.organization_search_index import OrganizationSearchIndex
 from app.modules.organizations.core.queries.download_organization_document import DownloadOrganizationDocument
 from app.modules.organizations.core.queries.export_my_memberships import ExportMyMemberships
+from app.modules.organizations.core.queries.get_public_organization_profile import GetPublicOrganizationProfile
 from app.modules.organizations.core.queries.list_my_invitations import ListMyInvitations
 from app.modules.organizations.core.queries.list_my_organizations import ListMyOrganizations
 from app.modules.organizations.core.queries.list_organization_documents import ListOrganizationDocuments
@@ -196,6 +204,9 @@ from app.modules.organizations.core.queries.list_organization_members import Lis
 from app.modules.organizations.core.queries.ports.organization_document_reader import OrganizationDocumentReader
 from app.modules.organizations.core.queries.ports.organization_reader import OrganizationReader
 from app.modules.organizations.core.queries.ports.organization_search import OrganizationSearch
+from app.modules.organizations.core.queries.ports.public_organization_profile_reader import (
+    PublicOrganizationProfileReader,
+)
 from app.modules.organizations.core.queries.search_my_organizations import SearchMyOrganizations
 from app.modules.organizations.main.config.settings import OrganizationSettings
 from app.modules.organizations.outbound.adapters.elasticsearch_organizations_index_rebuilder import (
@@ -418,6 +429,16 @@ BINDINGS: list[tuple[Entrypoint, type[Any], type[Any]]] = [
     ("web", NotifyingChangePassword, NotifyingChangePassword),
     ("web", NotifyingSetUserPassword, NotifyingSetUserPassword),
     ("web", AuthService, AuthService),
+    # Public profiles, added deliberately by docs/plans/18-public-profiles.md, Steps 4, 7, 10 and
+    # 13: base's choice and read beside the original author's User, and Organizations' read on its
+    # existing reader (Decision 12).
+    ("web", UserProfileVisibilityRepository, SqlaUserProfileVisibilityRepository),
+    ("web", ChangeMyProfileVisibility, ChangeMyProfileVisibility),
+    ("web", PublicUserProfileReader, SqlaPublicUserProfileReader),
+    ("web", GetPublicUserProfile, GetPublicUserProfile),
+    ("web", ChangeOrganizationVisibility, ChangeOrganizationVisibility),
+    ("web", PublicOrganizationProfileReader, SqlaOrganizationReader),
+    ("web", GetPublicOrganizationProfile, GetPublicOrganizationProfile),
     ("web", AuthSessionUtcTimer, AuthSessionUtcTimer),
     ("web", AuthSessionSqlaTxStorage, AuthSessionSqlaTxStorage),
     ("web", AuthSqlaTransactionManager, AuthSqlaTransactionManager),
@@ -571,6 +592,12 @@ ABSENT: list[tuple[Entrypoint, type[Any]]] = [
     # So do an organization's documents, reads included: files are private API only (Step 9).
     ("public_api", UploadOrganizationDocument),
     ("public_api", DownloadOrganizationDocument),
+    # Public profiles are the web app's only (docs/plans/18-public-profiles.md, Decision 1): an API
+    # key can't change who sees a profile, and a visitor needs no key.
+    ("public_api", ChangeMyProfileVisibility),
+    ("public_api", ChangeOrganizationVisibility),
+    ("public_api", GetPublicUserProfile),
+    ("public_api", GetPublicOrganizationProfile),
     # The CLI manages users only, and subscribes only the welcome email.
     ("cli", OrganizationRepository),
     ("cli", SendOrganizationInvitationEmail),

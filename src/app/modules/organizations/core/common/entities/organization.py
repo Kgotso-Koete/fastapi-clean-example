@@ -6,6 +6,7 @@ from app.base.core.common.entities.types_ import UserId
 from app.base.core.common.file_exceptions import FileCountLimitError
 from app.base.core.common.value_objects.description import Description
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
+from app.base.core.common.value_objects.visibility import Visibility
 from app.modules.organizations.core.common.entities.organization_image import OrganizationImage, OrganizationImageId
 from app.modules.organizations.core.common.organization_exceptions import (
     ImageOrderError,
@@ -39,6 +40,7 @@ class Organization(Entity[OrganizationId]):
         created_by_user_id: UserId,
         created_at: UtcDatetime,
         images: list[OrganizationImage] | None = None,
+        visibility: Visibility = Visibility.PRIVATE,
     ) -> None:
         super().__init__(id_=id_)
         self.name = name
@@ -57,6 +59,11 @@ class Organization(Entity[OrganizationId]):
         # Decisions 4 and 26). Empty by default, so every existing caller works unchanged. Changed
         # only through add_image, remove_image and reorder_images, which keep the rules.
         self.images: list[OrganizationImage] = list(images) if images is not None else []
+        # Who may see the organization's public profile (docs/plans/18-public-profiles.md,
+        # Decisions 3 and 4): private by default, so every existing caller keeps a private
+        # organization. A plain attribute, like name: ChangeOrganizationVisibility checks who may
+        # change it, and any value of Visibility is valid.
+        self.visibility = visibility
 
     @property
     def created_at(self) -> UtcDatetime:

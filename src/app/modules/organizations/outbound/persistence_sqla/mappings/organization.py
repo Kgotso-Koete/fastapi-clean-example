@@ -1,9 +1,11 @@
-from sqlalchemy import UUID, Column, DateTime, ForeignKey, String, Table
+from sqlalchemy import UUID, Column, DateTime, Enum, ForeignKey, String, Table
 from sqlalchemy.ext.orderinglist import ordering_list
 from sqlalchemy.orm import composite, relationship
 
 from app.base.core.common.value_objects.description import Description
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
+from app.base.core.common.value_objects.visibility import Visibility
+from app.base.outbound.persistence_sqla.mappings.user import get_strenum_values
 from app.base.outbound.persistence_sqla.registry import mapper_registry
 from app.modules.organizations.core.common.entities.organization import Organization
 from app.modules.organizations.core.common.entities.organization_image import OrganizationImage
@@ -31,6 +33,22 @@ organizations_table = Table(
         nullable=True,
     ),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    # Who may see the organization's public profile (docs/plans/18-public-profiles.md, Step 3;
+    # Decisions 3 and 4). Stored the same way as organization_memberships.role: a non-native enum
+    # holding the StrEnum's values ("private", "public"). The database default makes every
+    # organization that existed before plan 18 private when the migration adds the column.
+    Column(
+        "visibility",
+        Enum(
+            Visibility,
+            name="organization_visibility",
+            native_enum=False,
+            validate_strings=True,
+            values_callable=get_strenum_values,
+        ),
+        nullable=False,
+        server_default=Visibility.PRIVATE.value,
+    ),
 )
 
 
@@ -49,6 +67,8 @@ def map_organizations_table() -> None:
             # Non-nullable, so composite() is safe here -- same as
             # ApiKey.created_at.
             "_created_at": composite(UtcDatetime, organizations_table.c.created_at),
+            # Plain column, like membership's role: the Enum type loads it as Visibility.
+            "visibility": organizations_table.c.visibility,
             # The organization's images, the rows of organization_images in position order
             # (docs/plans/12-file-storage.md, Decision 26), as base's users mapping loads a user's.
             # Loaded with every organization in one extra query (select-in loading); ordering_list writes each

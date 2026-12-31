@@ -58,10 +58,12 @@ from app.base.core.common.value_objects.stored_file import StoredFile
 from app.base.core.common.value_objects.stored_file_name import StoredFileName
 from app.base.core.common.value_objects.username import Username
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
+from app.base.core.common.value_objects.visibility import Visibility
 from app.base.main.config.settings import PasswordHasherSettings
 from app.base.main.modules import UNITS, collect_seeds
 from app.base.main.run import make_app
 from app.base.outbound.adapters.hmac_sha256_api_key_hasher import HmacSha256ApiKeyHasher
+from app.base.outbound.adapters.sqla_user_profile_visibility_repository import SqlaUserProfileVisibilityRepository
 from app.base.outbound.persistence_sqla.mappings.api_key import api_keys_table
 from app.base.outbound.persistence_sqla.mappings.user import users_table
 from app.base.outbound.persistence_sqla.mappings.user_document import user_documents_table
@@ -387,6 +389,11 @@ SEED_PICTURES: list[SeedPicture] = [
     ),
 ]
 
+# The accounts whose profile is public (docs/plans/18-public-profiles.md, Step 14; PUB.D2.US.J1.A1):
+# tony-stark, who has a description and a picture, so a visitor sees a full profile; every other
+# account stays private, as every account starts, so a visitor can try both after `make upd`.
+SEED_PUBLIC_PROFILES: list[str] = ["tony-stark"]
+
 # The picture's size in pixels, the plan's example: 1200 wide, 800 high.
 SEED_PICTURE_SIZE = (1200, 800)
 
@@ -477,6 +484,12 @@ async def main() -> None:
             # A user's profile picture (docs/plans/12-file-storage.md, Step 7).
             for seed_picture in SEED_PICTURES:
                 await _seed_picture(session, file_storage, user_ids_by_username[seed_picture.username], seed_picture)
+            # The public profiles (docs/plans/18-public-profiles.md, Step 14), through the app's own
+            # adapter, whose upsert makes a second run harmless.
+            visibility_repository = SqlaUserProfileVisibilityRepository(session)
+            for username in SEED_PUBLIC_PROFILES:
+                await visibility_repository.set_visibility(user_ids_by_username[username], Visibility.PUBLIC)
+                logger.info("Seeded a public profile for %s", username)
             # Then each registered unit's own data (plan 16, Step 4g), in
             # registration order: Organizations' organizations, memberships and
             # invitations. Deregistering a unit drops its data with it.

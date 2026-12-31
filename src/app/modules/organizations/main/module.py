@@ -33,6 +33,7 @@ from app.modules.organizations.inbound.http.private_api.router import make_organ
 from app.modules.organizations.inbound.http.public_api.router import (
     make_organizations_router as make_public_organizations_router,
 )
+from app.modules.organizations.inbound.http.public_profiles.router import make_public_profiles_router
 from app.modules.organizations.main.ioc.providers import (
     OrganizationsCliProvider,
     OrganizationsPublicApiProvider,
@@ -135,6 +136,8 @@ SEARCH_INDEX_REBUILDERS: tuple[type[SearchIndexRebuilder], ...] = (Elasticsearch
 # live in this module's inbound/http/private_api/.
 # The image and document upload routes take their own body limits (docs/plans/12-file-storage.md,
 # Decision 36).
+# The second router is the exception: an organization's public profile, which anyone may read
+# without the cookie (docs/plans/18-public-profiles.md, Step 7), in inbound/http/public_profiles/.
 def make_web_routers(
     *, cookie_name: str, document_upload_max_body_bytes: int, image_upload_max_body_bytes: int
 ) -> Sequence[APIRouter]:
@@ -144,6 +147,7 @@ def make_web_routers(
             document_upload_max_body_bytes=document_upload_max_body_bytes,
             image_upload_max_body_bytes=image_upload_max_body_bytes,
         ),
+        make_public_profiles_router(),
     )
 
 

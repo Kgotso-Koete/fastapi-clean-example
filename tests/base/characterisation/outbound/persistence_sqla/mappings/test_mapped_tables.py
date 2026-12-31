@@ -31,6 +31,8 @@ TODAYS_MAPPED_TABLES = {
     "user_documents": "UserDocument",
     # A user's images, added deliberately by docs/plans/12-file-storage.md, Step 7.
     "user_images": "UserImage",
+    # Who may see a person's profile, added deliberately by docs/plans/18-public-profiles.md, Step 8.
+    "user_profile_visibilities": "UserProfileVisibilityRow",
     "organizations": "Organization",
     "organization_memberships": "OrganizationMembership",
     # An organization's images, added deliberately by docs/plans/12-file-storage.md, Step 8.

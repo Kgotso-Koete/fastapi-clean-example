@@ -33,6 +33,7 @@ from app.base.outbound.persistence_sqla.mappings.rate_limit_bucket import map_ra
 from app.base.outbound.persistence_sqla.mappings.user import map_users_table
 from app.base.outbound.persistence_sqla.mappings.user_document import map_user_documents_table
 from app.base.outbound.persistence_sqla.mappings.user_image import map_user_images_table
+from app.base.outbound.persistence_sqla.mappings.user_profile_visibility import map_user_profile_visibilities_table
 from app.base.outbound.persistence_sqla.mappings.user_search_index import map_user_search_index
 from app.base.outbound.persistence_sqla.registry import mapper_registry
 
@@ -69,6 +70,8 @@ def map_tables(*, module_mappings: Sequence[Callable[[], None]]) -> None:
     # A user's images, which the users mapping's `images` link loads (docs/plans/12-file-storage.md,
     # Step 7).
     map_user_images_table()
+    # Who may see a person's profile (docs/plans/18-public-profiles.md, Step 8).
+    map_user_profile_visibilities_table()
     # Then each registered unit's tables, after base's, which they may reference.
     for map_unit_tables in module_mappings:
         map_unit_tables()

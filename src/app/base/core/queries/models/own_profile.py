@@ -57,19 +57,28 @@ def own_profile_from(user: User, file_links: FileLinks) -> OwnProfileQm:
         created_at=user.created_at.value,
         updated_at=user.updated_at.value,
         description=user.description.value if user.description is not None else None,
-        images=[
-            UserImageQm(
-                id=image.id_,
-                url=file_links.public_url(image.stored_file.storage_key),
-                filename=image.stored_file.filename.value,
-                content_type=image.stored_file.content_type,
-                size_bytes=image.stored_file.size_bytes,
-                sha256=image.stored_file.sha256,
-                width=image.stored_file.width,
-                height=image.stored_file.height,
-                position=position,
-                created_at=image.created_at.value,
-            )
-            for position, image in enumerate(user.images)
-        ],
+        images=user_images_shown(user, file_links),
     )
+
+
+def user_images_shown(user: User, file_links: FileLinks) -> list[UserImageQm]:
+    """
+    The user's images as an answer shows them, in order, each with its link and never its storage
+    key. Its own function since docs/plans/18-public-profiles.md, Step 12: the public profile shows
+    them the same way.
+    """
+    return [
+        UserImageQm(
+            id=image.id_,
+            url=file_links.public_url(image.stored_file.storage_key),
+            filename=image.stored_file.filename.value,
+            content_type=image.stored_file.content_type,
+            size_bytes=image.stored_file.size_bytes,
+            sha256=image.stored_file.sha256,
+            width=image.stored_file.width,
+            height=image.stored_file.height,
+            position=position,
+            created_at=image.created_at.value,
+        )
+        for position, image in enumerate(user.images)
+    ]

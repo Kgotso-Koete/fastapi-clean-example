@@ -7,6 +7,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.base.core.common.entities.types_ import UserId
+from app.base.core.common.value_objects.visibility import Visibility
 from app.base.core.queries.query_support.exceptions import SortingError
 from app.base.core.queries.query_support.offset_pagination import OffsetPaginationParams
 from app.base.core.queries.query_support.sorting import SortingOrder, SortingParams
@@ -26,6 +27,10 @@ from app.modules.organizations.core.queries.ports.organization_reader import (
     OrganizationQm,
     OrganizationReader,
     StoredOrganizationImageQm,
+)
+from app.modules.organizations.core.queries.ports.public_organization_profile_reader import (
+    PublicOrganizationProfileReader,
+    StoredPublicOrganizationQm,
 )
 from app.modules.organizations.outbound.persistence_sqla.mappings.organization import organizations_table
 from app.modules.organizations.outbound.persistence_sqla.mappings.organization_image import (
@@ -53,9 +58,10 @@ def _order_by(table: Table, sorting: SortingParams) -> tuple[ColumnElement[Any],
     return sorting_column.desc(), id_column.desc()
 
 
-class SqlaOrganizationReader(OrganizationReader, MembershipExportReader):
+class SqlaOrganizationReader(OrganizationReader, MembershipExportReader, PublicOrganizationProfileReader):
     # MembershipExportReader too (docs/plans/17-security.md, Decision 76): the export's read is a
-    # port of its own in core/common, but the same tables, so the same adapter.
+    # port of its own in core/common, but the same tables, so the same adapter. The same for
+    # PublicOrganizationProfileReader (docs/plans/18-public-profiles.md, Decision 12).
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
@@ -346,3 +352,26 @@ class SqlaOrganizationReader(OrganizationReader, MembershipExportReader):
                 )
             )
         return images
+
+    async def get_public_profile(self, organization_id: OrganizationId) -> StoredPublicOrganizationQm | None:
+        # docs/plans/18-public-profiles.md, Step 5: the row only when it is public, so a private
+        # organization and a missing one both give None (PUB.D3.AT.J1.A1). Only the fields the public
+        # profile shows are read (Decision 7); its images come from images_for, the same read every
+        # organization answer uses.
+        stmt = select(_organizations.c.id, _organizations.c.name, _organizations.c.description).where(
+            _organizations.c.id == organization_id,
+            _organizations.c.visibility == Visibility.PUBLIC,
+        )
+        try:
+            row = (await self._session.execute(stmt)).one_or_none()
+        except SQLAlchemyError as e:
+            raise ReaderError from e
+        if row is None:
+            return None
+        images = await self.images_for([row.id])
+        return StoredPublicOrganizationQm(
+            id=row.id,
+            name=row.name,
+            description=row.description,
+            images=images.get(row.id, []),
+        )

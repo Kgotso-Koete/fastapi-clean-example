@@ -1405,6 +1405,108 @@
         }
       }
     },
+    "/api/v1/account/profile/visibility/": {
+      "put": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Change My Profile Visibility",
+        "description": "- Makes the caller's own profile public, or private again (docs/plans/18-public-profiles.md,\n  Step 9; PUB.D2.US.J1.A1, A2).\n- Open to any logged-in, active user, for themselves only.\n- Setting the value it already has is accepted and changes nothing.\n- Kept beside the user, not on User, which is the original author's and doesn't change\n  (Decision 4).",
+        "operationId": "change_my_profile_visibility_api_v1_account_profile_visibility__put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeMyProfileVisibilityBody"
+              },
+              "examples": {
+                "public": {
+                  "summary": "Make my profile public",
+                  "value": {
+                    "visibility": "public"
+                  }
+                },
+                "private": {
+                  "summary": "Make my profile private again",
+                  "value": {
+                    "visibility": "private"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeMyProfileVisibilityResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": [],
+            "CsrfToken": []
+          }
+        ]
+      }
+    },
     "/api/v1/users/": {
       "post": {
         "tags": [
@@ -2397,6 +2499,79 @@
               }
             },
             "description": "Bad Request"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public-profiles/users/{username}/": {
+      "get": {
+        "tags": [
+          "Public profiles"
+        ],
+        "summary": "Get Public User Profile",
+        "description": "- A person's public profile (docs/plans/18-public-profiles.md, Step 12; PUB.D2.VI.J1.A1): their\n  username, description and picture, the picture with its link.\n- Open to anyone, with or without an account: no CurrentUserService, so it never asks who is\n  calling.\n- A private account, a deactivated one, a username nobody has, and one nobody could have are\n  all \"Profile not found.\" (404), so nobody can tell them apart (PUB.D3.AT.J1.A1).",
+        "operationId": "get_public_user_profile_api_v1_public_profiles_users__username___get",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Username"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicUserProfileQm"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
           },
           "422": {
             "description": "Validation Error",
@@ -4814,6 +4989,204 @@
         }
       }
     },
+    "/api/v1/organizations/{organization_id}/visibility/": {
+      "put": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Change Organization Visibility",
+        "description": "- Makes the organization's public profile public, or private again (docs/plans/18-public-profiles.md,\n  Step 2; PUB.D1.OM.J1.A1, A2).\n- Needs ADMIN (403 for a MEMBER, 404 for a non-member), the same rule as editing the name,\n  description and images, which are what the public profile shows (Decision 6).\n- Setting the value it already has is accepted and changes nothing: the request says what the\n  value should be.\n- Raises no event: nothing listens (Decision 10).",
+        "operationId": "change_organization_visibility_api_v1_organizations__organization_id__visibility__put",
+        "security": [
+          {
+            "APIKeyCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Organization Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeOrganizationVisibilityBody"
+              },
+              "examples": {
+                "public": {
+                  "summary": "Make the profile public",
+                  "value": {
+                    "visibility": "public"
+                  }
+                },
+                "private": {
+                  "summary": "Make the profile private again",
+                  "value": {
+                    "visibility": "private"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeOrganizationVisibilityResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public-profiles/organizations/{organization_id}/": {
+      "get": {
+        "tags": [
+          "Public profiles"
+        ],
+        "summary": "Get Public Organization Profile",
+        "description": "- An organization's public profile (docs/plans/18-public-profiles.md, Step 6; PUB.D1.VI.J1.A1):\n  its id, name, description and images, each image with its link.\n- Open to anyone, with or without an account: no CurrentUserService, so it never asks who is\n  calling.\n- A private organization and one that doesn't exist are both \"Profile not found.\" (404), so\n  nobody can tell them apart (PUB.D3.AT.J1.A1).",
+        "operationId": "get_public_organization_profile_api_v1_public_profiles_organizations__organization_id___get",
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Organization Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicOrganizationProfileQm"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/files/{key}": {
       "get": {
         "summary": "Get Public File",
@@ -4924,6 +5297,31 @@
         ],
         "title": "Body_upload_organization_image_api_v1_organizations__organization_id__images__post"
       },
+      "ChangeMyProfileVisibilityBody": {
+        "properties": {
+          "visibility": {
+            "$ref": "#/components/schemas/Visibility"
+          }
+        },
+        "type": "object",
+        "required": [
+          "visibility"
+        ],
+        "title": "ChangeMyProfileVisibilityBody",
+        "description": "The request body: the visibility my profile should have. Any other value is 422, from\nFastAPI, before the use case runs."
+      },
+      "ChangeMyProfileVisibilityResponse": {
+        "properties": {
+          "visibility": {
+            "$ref": "#/components/schemas/Visibility"
+          }
+        },
+        "type": "object",
+        "required": [
+          "visibility"
+        ],
+        "title": "ChangeMyProfileVisibilityResponse"
+      },
       "ChangeOrganizationMemberRoleBody": {
         "properties": {
           "role": {
@@ -4936,6 +5334,37 @@
         ],
         "title": "ChangeOrganizationMemberRoleBody",
         "description": "The request body: just the new role. An unknown value 422s here."
+      },
+      "ChangeOrganizationVisibilityBody": {
+        "properties": {
+          "visibility": {
+            "$ref": "#/components/schemas/Visibility"
+          }
+        },
+        "type": "object",
+        "required": [
+          "visibility"
+        ],
+        "title": "ChangeOrganizationVisibilityBody",
+        "description": "The request body: the visibility the organization's profile should have. Any other value is\n422, from FastAPI, before the use case runs."
+      },
+      "ChangeOrganizationVisibilityResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/Visibility"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "visibility"
+        ],
+        "title": "ChangeOrganizationVisibilityResponse"
       },
       "ChangePasswordRequestSchema": {
         "properties": {
@@ -6060,6 +6489,71 @@
         ],
         "title": "OwnProfileQm"
       },
+      "PublicOrganizationProfileQm": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/OrganizationImageQm"
+            },
+            "type": "array",
+            "title": "Images"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "images"
+        ],
+        "title": "PublicOrganizationProfileQm"
+      },
+      "PublicUserProfileQm": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/UserImageQm"
+            },
+            "type": "array",
+            "title": "Images"
+          }
+        },
+        "type": "object",
+        "required": [
+          "username",
+          "description",
+          "images"
+        ],
+        "title": "PublicUserProfileQm"
+      },
       "ReorderOrganizationImagesBody": {
         "properties": {
           "image_ids": {
@@ -6623,6 +7117,14 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "Visibility": {
+        "type": "string",
+        "enum": [
+          "private",
+          "public"
+        ],
+        "title": "Visibility"
       }
     },
     "securitySchemes": {

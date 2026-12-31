@@ -401,7 +401,12 @@ def test_the_registered_units_supply_todays_web_routers() -> None:
         for unit in UNITS
     )
 
-    assert [(router.prefix, router.tags) for router in routers] == [("/organizations", ["Organizations"])]
+    # Then an organization's public profile, which needs no cookie, so it has a router of its own
+    # (docs/plans/18-public-profiles.md, Step 7).
+    assert [(router.prefix, router.tags) for router in routers] == [
+        ("/organizations", ["Organizations"]),
+        ("/public-profiles", ["Public profiles"]),
+    ]
 
 
 def test_the_registered_units_supply_todays_public_routers() -> None:

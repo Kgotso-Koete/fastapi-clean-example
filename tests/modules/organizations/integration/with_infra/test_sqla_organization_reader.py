@@ -13,6 +13,7 @@ from app.base.core.common.value_objects.storage_key import StorageKey, StorageVi
 from app.base.core.common.value_objects.stored_file import StoredFile
 from app.base.core.common.value_objects.stored_file_name import StoredFileName
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
+from app.base.core.common.value_objects.visibility import Visibility
 from app.base.core.queries.query_support.offset_pagination import OffsetPaginationParams
 from app.base.core.queries.query_support.sorting import SortingOrder, SortingParams
 from app.base.outbound.persistence_sqla.mappings.user import users_table
@@ -696,3 +697,60 @@ async def test_images_for_returns_each_asked_organizations_images_in_position_or
 async def test_images_for_no_organizations_is_empty(it_session: AsyncSession) -> None:
     # An empty page of organizations asks for nothing, and gets nothing back.
     assert await SqlaOrganizationReader(it_session).images_for([]) == {}
+
+
+# ---------------------------------------------------------------------------
+# get_public_profile -- an organization's public profile, read only when its
+# Owner or Admin made it public (docs/plans/18-public-profiles.md, Step 5;
+# Decision 12). A private organization and an id nobody has look the same:
+# None, which the query use case turns into one 404 (PUB.D3.AT.J1.A1).
+# ---------------------------------------------------------------------------
+
+
+async def _make_public(it_session: AsyncSession, organization_id: OrganizationId) -> None:
+    it_session.expunge_all()
+    organization = await SqlaOrganizationRepository(it_session).get_by_id(organization_id)
+    assert organization is not None
+    organization.visibility = Visibility.PUBLIC
+    await it_session.commit()
+
+
+@pytest.mark.asyncio
+@pytest.mark.story("PUB.D1.VI.J1.A1")
+async def test_get_public_profile_returns_a_public_organization_with_its_images_in_order(
+    it_session: AsyncSession,
+    it_user_service: UserService,
+) -> None:
+    owner = await _persist_user(it_session, it_user_service)
+    avengers = await _persist_organization(it_session, created_by_user_id=owner, name="Avengers")
+    blue, _, _ = await _add_images(it_session, avengers.id_, "blue", "green", "yellow")
+    await _make_public(it_session, avengers.id_)
+
+    found = await SqlaOrganizationReader(it_session).get_public_profile(avengers.id_)
+
+    assert found is not None
+    assert found["id"] == avengers.id_
+    assert found["name"] == "Avengers"
+    assert found["description"] == "The Avengers."
+    # The logo first, then the others in position order, each with every stored fact; the query
+    # use case turns each storage key into the image's link.
+    assert [image["filename"] for image in found["images"]] == ["blue.png", "green.png", "yellow.png"]
+    assert found["images"][0]["storage_key"] == blue.stored_file.storage_key.value
+
+
+@pytest.mark.asyncio
+@pytest.mark.story("PUB.D3.AT.J1.A1")
+async def test_get_public_profile_returns_none_for_a_private_organization(
+    it_session: AsyncSession,
+    it_user_service: UserService,
+) -> None:
+    owner = await _persist_user(it_session, it_user_service)
+    x_men = await _persist_organization(it_session, created_by_user_id=owner, name="X-Men")
+
+    assert await SqlaOrganizationReader(it_session).get_public_profile(x_men.id_) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.story("PUB.D3.AT.J1.A1")
+async def test_get_public_profile_returns_none_for_an_id_nobody_has(it_session: AsyncSession) -> None:
+    assert await SqlaOrganizationReader(it_session).get_public_profile(create_organization_id()) is None

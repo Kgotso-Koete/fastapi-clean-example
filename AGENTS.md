@@ -1,6 +1,6 @@
 # Working agreement between the Human Designer and the Agentic AI
 
-**Updated on:** 30 December 2026
+**Updated on:** 31 December 2026
 
 **Human Designer:** Kgotso Koete
 
@@ -677,6 +677,27 @@ Until the Human Designer decides that earlier material must survive a change of 
 > - **Where a dashboard falls short, a command fills in.** For example, Adminer 4.8.1 shows an expression index as a blank row, and `SELECT indexname, indexdef FROM pg_indexes` shows it whole. A container's state comes from `make ps`, and a service's log from `make logs service=…`.
 > - **Lightest first:** a query or a `make` target before a new service. A new service is justified only when a person needs to browse, not just ask one question.
 
+### 6.15 The ladder of Design: a hierarchy
+
+(a) Design climbs a ladder, a hierarchy: the design side of the hierarchy of problems in `HUMANS.md` section 5 and the counterpart of the ladder of Verification (Clause 8.6). Each rung rests on the one before:
+
+1. **Stories:** who wants what, and why (Clause 6.2).
+2. **The Plan,** drawn from the Stories (Clause 12.2).
+3. **The design goal:** the Stories and the Plan delivered on their own (Clause 13.3).
+4. **Build and Test,** one Step at a time (Articles 7 and 8).
+
+(b) Build and Test are where the Design meets reality. When they teach something the Design didn't know, such as a Story's criteria that are wrong, a Step that must split or a Decision that no longer holds, the work goes back up the ladder to the highest rung the lesson reaches: the Story if it changes what a person wants, otherwise the Plan. The change is made there, visibly, and the work climbs down again. Nothing is built against a Design the work has already shown to be wrong.
+
+(c) A change to a Story or a Decision belongs to the Human Designer (Clause 3.1). In Autonomous Work it pauses the work (Clause 4.8(c)), unless the Human Designer has said to decide and record it.
+
+(d) This is the wheel of Recital (B) turning: each turn of Build and Test can send the work back to Design, and that return is part of the method, not a failure of it.
+
+> **Implementation Notes (this Project: software)**
+> - Set by the Human Designer on 2026-12-31, after plan 18. Their words: "everything starts with a story, then a plan, the build and test cycles of the cognition wheel may require revisiting and iterating on the design plan based on new information learned during build/test".
+> - **The rungs here:** the stories file in `docs/plans/user-stories/`, the plan in `docs/plans/`, the design commit of both, then each RED and GREEN.
+> - **Going back up:** edit the stories file or the plan in the same change as the code the lesson came from. Beside a changed decision, write "changed while building Step N" and what it was changed from, and add a line to the plan's record of the build. Git's diff of the plan against the design commit then shows every change to the design goal. Plan 18's Decisions 12 and 13 are examples: a reader class first planned became a method on an existing one, and an unmapped table gained a mapping, each found while building its step.
+> - **Deciding on autopilot:** when the Human Designer has said to decide design questions and leave them for a later refactor, as for plan 18, each decision goes in the plan's decisions list with its reason, what it passed over and a score (Clause 6.6(d)).
+
 ## Article 7. Build
 
 ### 7.1 Every addition must earn its place
@@ -855,7 +876,9 @@ Material that exists to support testing, including Prepared Material, is made di
 > - Tag an adapter test with the story whose acceptance criterion it most directly protects.
 > - **Journey tests:** an integration test that walks a whole journey through the real stack (for example invite, accept, then listed as a member), carrying every story on its path. It is the automated twin of a journey-based human check: a handful per domain, not one per story.
 
-### 8.6 The ladder of Verification
+### 8.6 The ladder of Verification: a hierarchy
+
+The ladder is a hierarchy: the verification side of the hierarchy of problems in `HUMANS.md` section 5, from the cheapest and least ambiguous check to the most expensive. Clause 6.15 is its design side.
 
 A problem is solved only when every rung below has passed, in order, from the cheapest to the most expensive (Clause 8.8(d)). Work that fails a rung goes back down the ladder, and doesn't climb to the next.
 
