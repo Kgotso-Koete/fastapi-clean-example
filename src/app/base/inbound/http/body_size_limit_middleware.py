@@ -20,6 +20,11 @@ Where it sits: on the outer app in make_app_with_public_api, so it covers the pr
 been counted (Decision 40). No route in this app answers 413 itself; one that ever did would get
 this body too.
 
+Since docs/plans/12-file-storage.md (Decisions 28 and 29), the front door's limit is the largest
+body any route takes, an upload's; every other route keeps RATE_LIMIT_MAX_BODY_BYTES as its own
+limit, and this class still gives each of their 413s the app's shape. A write without its CSRF
+token is now refused by the CSRF check (403) before any route reads its body.
+
 Nothing here belongs in core: body size is a rule about bytes on the wire, with no business
 decision behind it. Delete this file and its line in make_app_with_public_api, and the app is as
 it was.

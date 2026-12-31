@@ -21,6 +21,7 @@ from tests.base.integration.with_infra.conftest import (
     it_fastapi_app,
     it_session,
     it_sessionmaker,
+    it_storage_settings,
     it_units,
     it_user_service,
     it_worker_runtime,
@@ -38,6 +39,9 @@ __all__ = [
     "it_public_client",
     "it_session",
     "it_sessionmaker",
+    # it_fastapi_app asks for it: each test's files go to its own temporary folder
+    # (docs/plans/12-file-storage.md, Step 6).
+    "it_storage_settings",
     "it_units",
     "it_user_service",
     "it_worker_runtime",

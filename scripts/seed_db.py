@@ -30,22 +30,32 @@ Compose service, and never invoked by any Makefile target directly.
 """
 
 import asyncio
+import hashlib
+import io
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import asgi_lifespan
+from PIL import Image, ImageDraw
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.base.core.common.entities.api_key import ApiKey, ApiKeyId
 from app.base.core.common.entities.types_ import UserId, UserRole
+from app.base.core.common.entities.user import User
+from app.base.core.common.entities.user_document import UserDocument, UserDocumentId
+from app.base.core.common.entities.user_image import UserImage, UserImageId
+from app.base.core.common.ports.file_storage import FileStorage
 from app.base.core.common.services.user import UserService
 from app.base.core.common.value_objects.description import Description
 from app.base.core.common.value_objects.email import Email
 from app.base.core.common.value_objects.phone_number import PhoneNumber
 from app.base.core.common.value_objects.raw_password import RawPassword
+from app.base.core.common.value_objects.storage_key import StorageKey
+from app.base.core.common.value_objects.stored_file import StoredFile
+from app.base.core.common.value_objects.stored_file_name import StoredFileName
 from app.base.core.common.value_objects.username import Username
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
 from app.base.main.config.settings import PasswordHasherSettings
@@ -54,6 +64,8 @@ from app.base.main.run import make_app
 from app.base.outbound.adapters.hmac_sha256_api_key_hasher import HmacSha256ApiKeyHasher
 from app.base.outbound.persistence_sqla.mappings.api_key import api_keys_table
 from app.base.outbound.persistence_sqla.mappings.user import users_table
+from app.base.outbound.persistence_sqla.mappings.user_document import user_documents_table
+from app.base.outbound.persistence_sqla.mappings.user_image import user_images_table
 
 logger = logging.getLogger(__name__)
 
@@ -281,6 +293,151 @@ async def _seed_api_key(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class SeedDocument:
+    username: str  # must match a SeedUser.username above
+    # FIXED ids and keys, like the API keys', so the human checks in docs/plans/12-file-storage.md
+    # can paste them as written. The key is private, in the owner's own folder (Decision 27).
+    id: UUID
+    storage_key: str
+    filename: str
+    title: str  # the text drawn on the PDF's page
+
+
+# natasha-romanoff has one private document (docs/plans/12-file-storage.md, Step 6); wade-wilson and
+# matt-murdock have none, for the empty list.
+SEED_DOCUMENTS: list[SeedDocument] = [
+    SeedDocument(
+        "natasha-romanoff",
+        id=UUID("f1000000-0000-4000-8000-000000000001"),
+        storage_key="private/users/e0000000-0000-4000-8000-000000000013/documents/Mw4Tq9Zc1RbXk7Ls2Hd8Vn0e.pdf",
+        filename="employment-contract.pdf",
+        title="Employment contract (seed document)",
+    ),
+]
+
+
+def _seed_pdf(title: str) -> bytes:
+    # A one-page PDF, made by Pillow (already a dependency) so no binary file is kept in the
+    # repository: an A4 page at 72 dots per inch, with its title written on it.
+    page = Image.new("RGB", (595, 842), "white")
+    ImageDraw.Draw(page).text((72, 72), title, fill="black")
+    buffer = io.BytesIO()
+    page.save(buffer, format="PDF")
+    return buffer.getvalue()
+
+
+async def _seed_document(
+    session: AsyncSession,
+    file_storage: FileStorage,
+    user_id: UserId,
+    seed: SeedDocument,
+) -> None:
+    already_exists = (
+        await session.execute(select(user_documents_table.c.id).where(user_documents_table.c.id == seed.id))
+    ).first()
+    if already_exists is not None:
+        logger.info("Seed document %r already exists, skipping.", seed.filename)
+        return
+
+    # The file first, then its row, as an upload does (Decision 17). After `make down` the database
+    # is empty but var/storage/ is kept, so this writes the same key again.
+    content = _seed_pdf(seed.title)
+    stored_file = StoredFile(
+        storage_key=StorageKey(seed.storage_key),
+        filename=StoredFileName(seed.filename),
+        content_type="application/pdf",
+        size_bytes=len(content),
+        sha256=hashlib.sha256(content).hexdigest(),
+    )
+    await file_storage.save(
+        stored_file.storage_key, content, stored_file.content_type, download_name=stored_file.filename
+    )
+    session.add(
+        UserDocument(
+            id_=UserDocumentId(seed.id),
+            user_id=user_id,
+            stored_file=stored_file,
+            created_at=UtcDatetime(datetime.now(UTC)),
+        )
+    )
+    logger.info("Seeded document %r for %s", seed.filename, seed.username)
+
+
+@dataclass(frozen=True, slots=True)
+class SeedPicture:
+    username: str  # must match a SeedUser.username above
+    # FIXED id and key, like the documents', so the human checks in docs/plans/12-file-storage.md
+    # can paste the picture's link as written. The key is public, in the owner's own folder.
+    id: UUID
+    storage_key: str
+    filename: str
+    title: str  # the text drawn on the picture
+
+
+# tony-stark has a profile picture (docs/plans/12-file-storage.md, Step 7), the values the plan's
+# "fields each file has" uses; every other seed user has none, for the empty `images` list.
+SEED_PICTURES: list[SeedPicture] = [
+    SeedPicture(
+        "tony-stark",
+        id=UUID("f0000000-0000-4000-8000-000000000001"),
+        storage_key="public/users/e0000000-0000-4000-8000-000000000012/images/kq3V8sXw0bTzRm1aPj2LfY9c.jpg",
+        filename="tony-at-the-lab.jpg",
+        title="Tony at the lab (seed picture)",
+    ),
+]
+
+# The picture's size in pixels, the plan's example: 1200 wide, 800 high.
+SEED_PICTURE_SIZE = (1200, 800)
+
+
+def _seed_jpeg(title: str) -> bytes:
+    # A JPEG made by Pillow when the seed runs, like the seed PDF, so no binary file is kept in the
+    # repository: a red picture with its title written on it.
+    picture = Image.new("RGB", SEED_PICTURE_SIZE, "firebrick")
+    ImageDraw.Draw(picture).text((72, 72), title, fill="white")
+    buffer = io.BytesIO()
+    picture.save(buffer, format="JPEG")
+    return buffer.getvalue()
+
+
+async def _seed_picture(
+    session: AsyncSession,
+    file_storage: FileStorage,
+    user_id: UserId,
+    seed: SeedPicture,
+) -> None:
+    already_exists = (
+        await session.execute(select(user_images_table.c.id).where(user_images_table.c.id == seed.id))
+    ).first()
+    if already_exists is not None:
+        logger.info("Seed picture %r already exists, skipping.", seed.filename)
+        return
+
+    # The file first, then the image, as an upload does (Decision 17).
+    content = _seed_jpeg(seed.title)
+    width, height = SEED_PICTURE_SIZE
+    stored_file = StoredFile(
+        storage_key=StorageKey(seed.storage_key),
+        filename=StoredFileName(seed.filename),
+        content_type="image/jpeg",
+        size_bytes=len(content),
+        sha256=hashlib.sha256(content).hexdigest(),
+        width=width,
+        height=height,
+    )
+    await file_storage.save(stored_file.storage_key, content, stored_file.content_type)
+    # Through the user's own method, the only way into its `images` field (Decision 26). The user
+    # is already in this session (added or found by _seed_one), so this reads no new row.
+    user = await session.get(User, user_id)
+    if user is None:
+        msg = f"Seed user {seed.username} was not found."
+        raise LookupError(msg)
+    picture = UserImage(id_=UserImageId(seed.id), stored_file=stored_file, created_at=UtcDatetime(datetime.now(UTC)))
+    user.add_image(picture)
+    logger.info("Seeded picture %r for %s", seed.filename, seed.username)
+
+
 async def main() -> None:
     app = make_app()
     async with asgi_lifespan.LifespanManager(app):
@@ -294,6 +451,8 @@ async def main() -> None:
         # script only ever builds the private app's container via
         # make_app(). Mirrors that provider's own construction exactly.
         api_key_hasher = HmacSha256ApiKeyHasher(pepper=password_hasher_settings.PEPPER.encode())
+        # Where the seed documents' files go: the same storage the app uploads to.
+        file_storage = await container.get(FileStorage)
 
         async with session_maker() as session:
             user_ids_by_username: dict[str, UserId] = {}
@@ -312,6 +471,12 @@ async def main() -> None:
             await session.flush()
             for seed_key in SEED_API_KEYS:
                 await _seed_api_key(session, api_key_hasher, user_ids_by_username[seed_key.username], seed_key)
+            # A user's private documents (docs/plans/12-file-storage.md, Step 6).
+            for seed_document in SEED_DOCUMENTS:
+                await _seed_document(session, file_storage, user_ids_by_username[seed_document.username], seed_document)
+            # A user's profile picture (docs/plans/12-file-storage.md, Step 7).
+            for seed_picture in SEED_PICTURES:
+                await _seed_picture(session, file_storage, user_ids_by_username[seed_picture.username], seed_picture)
             # Then each registered unit's own data (plan 16, Step 4g), in
             # registration order: Organizations' organizations, memberships and
             # invitations. Deregistering a unit drops its data with it.

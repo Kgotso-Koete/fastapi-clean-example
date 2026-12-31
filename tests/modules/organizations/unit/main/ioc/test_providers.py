@@ -13,6 +13,9 @@ from app.base.core.commands.ports.utc_timer import UtcTimer
 from app.base.core.common.authorization.current_user_service import CurrentUserService
 from app.base.core.common.ports.email_sender import EmailSender
 from app.base.core.common.ports.event_dispatcher import EventDispatcher
+from app.base.core.common.ports.file_inspector import FileInspector
+from app.base.core.common.ports.file_links import FileLinks
+from app.base.core.common.ports.file_storage import FileLimits, FileStorage
 from app.base.core.common.ports.user_finder import UserFinder
 from app.base.outbound.search_backend import SearchBackend
 from app.modules.organizations.core.commands.accept_organization_invitation import AcceptOrganizationInvitation
@@ -20,19 +23,30 @@ from app.modules.organizations.core.commands.change_organization_member_role imp
 from app.modules.organizations.core.commands.create_organization import CreateOrganization
 from app.modules.organizations.core.commands.decline_organization_invitation import DeclineOrganizationInvitation
 from app.modules.organizations.core.commands.delete_organization import DeleteOrganization
+from app.modules.organizations.core.commands.delete_organization_document import DeleteOrganizationDocument
+from app.modules.organizations.core.commands.delete_organization_image import DeleteOrganizationImage
 from app.modules.organizations.core.commands.invite_organization_member import InviteOrganizationMember
+from app.modules.organizations.core.commands.ports.organization_document_repository import (
+    OrganizationDocumentRepository,
+)
 from app.modules.organizations.core.commands.ports.organization_repository import OrganizationRepository
 from app.modules.organizations.core.commands.remove_organization_member import RemoveOrganizationMember
+from app.modules.organizations.core.commands.reorder_organization_images import ReorderOrganizationImages
 from app.modules.organizations.core.commands.request_membership_export_email import RequestMembershipExportEmail
 from app.modules.organizations.core.commands.update_organization import UpdateOrganization
+from app.modules.organizations.core.commands.upload_organization_document import UploadOrganizationDocument
+from app.modules.organizations.core.commands.upload_organization_image import UploadOrganizationImage
 from app.modules.organizations.core.common.authorization.current_organization_service import CurrentOrganizationService
 from app.modules.organizations.core.common.authorization.organization_ports import MembershipChecker
 from app.modules.organizations.core.common.events.handlers.email_membership_export import EmailMembershipExport
 from app.modules.organizations.core.common.ports.membership_export_reader import MembershipExportReader
+from app.modules.organizations.core.queries.download_organization_document import DownloadOrganizationDocument
 from app.modules.organizations.core.queries.export_my_memberships import ExportMyMemberships
 from app.modules.organizations.core.queries.list_my_invitations import ListMyInvitations
 from app.modules.organizations.core.queries.list_my_organizations import ListMyOrganizations
+from app.modules.organizations.core.queries.list_organization_documents import ListOrganizationDocuments
 from app.modules.organizations.core.queries.list_organization_members import ListOrganizationMembers
+from app.modules.organizations.core.queries.ports.organization_document_reader import OrganizationDocumentReader
 from app.modules.organizations.core.queries.ports.organization_reader import OrganizationReader
 from app.modules.organizations.core.queries.ports.organization_search import OrganizationSearch
 from app.modules.organizations.core.queries.search_my_organizations import SearchMyOrganizations
@@ -46,6 +60,12 @@ from app.modules.organizations.outbound.adapters.sqla_account_deletion_participa
     SqlaAccountDeletionParticipant,
 )
 from app.modules.organizations.outbound.adapters.sqla_membership_checker import SqlaMembershipChecker
+from app.modules.organizations.outbound.adapters.sqla_organization_document_reader import (
+    SqlaOrganizationDocumentReader,
+)
+from app.modules.organizations.outbound.adapters.sqla_organization_document_repository import (
+    SqlaOrganizationDocumentRepository,
+)
 from app.modules.organizations.outbound.adapters.sqla_organization_reader import SqlaOrganizationReader
 from app.modules.organizations.outbound.adapters.sqla_organization_repository import SqlaOrganizationRepository
 from app.modules.organizations.outbound.adapters.sqla_organization_search import SqlaOrganizationSearch
@@ -87,6 +107,17 @@ WEB_BINDINGS: Mapping[Any, type[Any]] = {
     # Organization search (docs/plans/11-search.md, Steps 6 and 10): web only, on Postgres by default.
     OrganizationSearch: SqlaOrganizationSearch,
     SearchMyOrganizations: SearchMyOrganizations,
+    # An organization's images (docs/plans/12-file-storage.md, Step 8): web only.
+    UploadOrganizationImage: UploadOrganizationImage,
+    ReorderOrganizationImages: ReorderOrganizationImages,
+    DeleteOrganizationImage: DeleteOrganizationImage,
+    # An organization's documents (Step 9): web only.
+    OrganizationDocumentRepository: SqlaOrganizationDocumentRepository,
+    OrganizationDocumentReader: SqlaOrganizationDocumentReader,
+    UploadOrganizationDocument: UploadOrganizationDocument,
+    DeleteOrganizationDocument: DeleteOrganizationDocument,
+    ListOrganizationDocuments: ListOrganizationDocuments,
+    DownloadOrganizationDocument: DownloadOrganizationDocument,
 }
 
 # The worker's (Step 5b-5): only the emailed export's handler and its read, for when Celery is on.
@@ -154,6 +185,26 @@ class FakeBaseProvider(Provider):
 
     @provide(scope=Scope.APP)
     def provide_elasticsearch_client(self) -> AsyncElasticsearch:
+        return AsyncMock()
+
+    # Bound by shared's storage provider in the web app (docs/plans/12-file-storage.md, Step 8;
+    # Decision 37): where files go, how they're checked, and the limits every owner shares.
+    @provide(scope=Scope.APP)
+    def provide_file_storage(self) -> FileStorage:
+        return AsyncMock()
+
+    @provide(scope=Scope.APP)
+    def provide_file_inspector(self) -> FileInspector:
+        return AsyncMock()
+
+    @provide(scope=Scope.APP)
+    def provide_file_limits(self) -> FileLimits:
+        return FileLimits(image_max_bytes=5 * 1024 * 1024, document_max_bytes=10 * 1024 * 1024, documents_max=10)
+
+    # Bound by shared in both apps (Decision 34): the images' links in the organization lists
+    # (Decision 38), read-only so the public API can show them.
+    @provide(scope=Scope.APP)
+    def provide_file_links(self) -> FileLinks:
         return AsyncMock()
 
 

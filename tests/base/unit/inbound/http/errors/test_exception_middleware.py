@@ -20,6 +20,7 @@ import json
 from typing import Any
 
 import pytest
+from starlette.middleware.body_limit import _RequestBodyLimitResponseSent
 from starlette.types import Message, Receive, Scope, Send
 
 from app.base.inbound.http.errors.alerting import AlertCooldown
@@ -101,3 +102,29 @@ async def test_an_error_after_the_response_started_is_logged_and_nothing_more_is
     [record] = [record for record in caplog.records if record.getMessage() == "Unhandled exception"]
     assert record.exc_info is not None
     assert isinstance(record.exc_info[1], ValueError)
+
+
+@pytest.mark.story("FIL.D5.AT.J1.A3")
+async def test_starlettes_413_already_sent_signal_passes_through_and_is_no_crash(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # A body over a route's limit (docs/plans/12-file-storage.md, Step 6i; Decision 32): Starlette's
+    # body limiter sends the 413, then raises this signal for its own outer limiter to drop
+    # (starlette/middleware/body_limit.py). A client's too-large body is no server crash, so the
+    # catch-all passes the signal on untouched: no "Unhandled exception" log, no crash count, no
+    # alert email, and nothing more sent.
+    async def refuses_a_body_too_large(scope: Scope, receive: Receive, send: Send) -> None:
+        await send({"type": "http.response.start", "status": 413, "headers": []})
+        await send({"type": "http.response.body", "body": b"Content Too Large"})
+        raise _RequestBodyLimitResponseSent
+
+    sent: list[Message] = []
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    with pytest.raises(_RequestBodyLimitResponseSent):
+        await _middleware(refuses_a_body_too_large)(_scope(), _receive, send)
+
+    assert [message["type"] for message in sent] == ["http.response.start", "http.response.body"]
+    assert not [record for record in caplog.records if record.getMessage() == "Unhandled exception"]

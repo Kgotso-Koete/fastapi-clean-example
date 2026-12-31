@@ -59,6 +59,10 @@ async def test_a_body_over_the_limit_gets_413_in_the_apps_shape_on_the_private_a
     app = _make_app(RateLimitSettings(MAX_BODY_BYTES=_LIMIT))
 
     async with _running_client(app) as client:
+        # With its CSRF token, as a frontend sends it: since docs/plans/12-file-storage.md
+        # (Decisions 28 and 29) the front door lets in an upload's larger body, so a write without
+        # the token is refused by the CSRF check (403) before any route reads its body.
+        await follow_csrf_contract(client)
         response = await client.post(LOG_IN_ENDPOINT, json=_HUGE_LOGIN)
 
     assert response.status_code == 413
@@ -103,11 +107,14 @@ async def test_a_body_under_the_limit_is_untouched() -> None:
 
 async def test_a_request_refused_for_its_body_is_still_counted_by_the_request_limits() -> None:
     # The request limits run just before the body limit (Decision 40), so a script sending huge
-    # bodies fills its own count like any other caller: with a limit of one request a minute, its
-    # next, ordinary request is refused.
-    app = _make_app(RateLimitSettings(MAX_BODY_BYTES=_LIMIT, REQUESTS_PER_IP_PER_MINUTE=1))
+    # bodies fills its own count like any other caller: with a limit of two requests a minute (the
+    # CSRF token's request, then the huge login), its next, ordinary request is refused.
+    app = _make_app(RateLimitSettings(MAX_BODY_BYTES=_LIMIT, REQUESTS_PER_IP_PER_MINUTE=2))
 
     async with _running_client(app) as client:
+        # The token first, so the login reaches its body limit rather than the CSRF check (see the
+        # first test).
+        await follow_csrf_contract(client)
         too_large = await client.post(LOG_IN_ENDPOINT, json=_HUGE_LOGIN)
         # The CSRF token route, open to anyone (not /metrics, which needs a token once
         # METRICS_TOKEN is set, Decision 65).

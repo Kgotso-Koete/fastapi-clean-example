@@ -76,8 +76,14 @@ async def test_an_admin_or_owner_gets_200_and_the_change_is_stored(
     )
 
     assert r.status_code == 200
-    # The trimmed values, as stored.
-    assert r.json() == {"id": str(organization_id), "name": "New Avengers", "description": "Assembled again."}
+    # The trimmed values, as stored, and the organization's images, none here
+    # (docs/plans/12-file-storage.md, Decisions 26 and 38).
+    assert r.json() == {
+        "id": str(organization_id),
+        "name": "New Avengers",
+        "description": "Assembled again.",
+        "images": [],
+    }
     organization = await _find_organization(it_session, organization_id)
     assert organization.name == OrganizationName("New Avengers")
     assert organization.description == Description("Assembled again.")

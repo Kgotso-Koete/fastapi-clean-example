@@ -1,10 +1,12 @@
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from typing import Final
 
 from dishka import Provider, make_async_container
 from dishka.integrations.fastapi import setup_dishka
 from fastapi import FastAPI
 
+from app.base.inbound.http.public_files import make_public_files_router
 from app.base.inbound.http.root_router import make_fastapi_root_router
 from app.base.main.config.loader import (
     load_alert_settings,
@@ -24,6 +26,7 @@ from app.base.main.config.loader import (
     load_search_settings,
     load_session_settings,
     load_sqla_settings,
+    load_storage_settings,
 )
 from app.base.main.config.session_cookie import session_cookie_name
 from app.base.main.config.settings import (
@@ -49,7 +52,22 @@ from app.base.main.modules import UNITS, TableMapping, Unit, collect_routers, co
 from app.base.main.setup import setup_global_exception_handlers, setup_logging, setup_metrics, setup_middlewares
 from app.base.outbound.persistence_sqla.mappings.all import map_tables
 from app.modules.organizations.main.config.settings import OrganizationSettings
-from app.shared.main.config.settings import EmailSettings
+from app.shared.main.config.settings import EmailSettings, StorageSettings
+
+# The room an upload's form takes around its file (docs/plans/12-file-storage.md, Decision 2): the
+# multipart boundaries, each part's headers and the file name the browser sends. 64 KiB is far more
+# than a real form needs; the upload itself still refuses one byte of file over its limit (413).
+UPLOAD_FORM_OVERHEAD_BYTES: Final[int] = 64 * 1024
+
+
+def document_upload_max_body_bytes(storage_settings: StorageSettings) -> int:
+    """The body limit of the document upload route: the largest document, plus the form around it."""
+    return storage_settings.DOCUMENT_MAX_BYTES + UPLOAD_FORM_OVERHEAD_BYTES
+
+
+def image_upload_max_body_bytes(storage_settings: StorageSettings) -> int:
+    """The body limit of the picture upload route: the largest picture, plus the form around it."""
+    return storage_settings.IMAGE_MAX_BYTES + UPLOAD_FORM_OVERHEAD_BYTES
 
 
 def make_lifespan(*, table_mappings: Sequence[TableMapping]) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
@@ -92,6 +110,7 @@ def make_app(  # noqa: C901 -- new alert_settings branch pushed this past the co
     password_reset_settings: PasswordResetSettings | None = None,
     search_settings: SearchSettings | None = None,
     elasticsearch_settings: ElasticsearchSettings | None = None,
+    storage_settings: StorageSettings | None = None,
 ) -> FastAPI:
     """Pass providers to override existing ones for testing."""
     if app_settings is None:
@@ -137,6 +156,10 @@ def make_app(  # noqa: C901 -- new alert_settings branch pushed this past the co
         search_settings = load_search_settings()
     if elasticsearch_settings is None:
         elasticsearch_settings = load_elasticsearch_settings()
+    # File storage (docs/plans/12-file-storage.md, Step 6): where files live, and the documents'
+    # limits. An unknown STORAGE_BACKEND stops the app here.
+    if storage_settings is None:
+        storage_settings = load_storage_settings()
 
     # /openapi.json stays reachable regardless (e.g. to import the schema
     # into Postman/Insomnia) -- only the interactive HTML pages are dev-only.
@@ -173,6 +196,7 @@ def make_app(  # noqa: C901 -- new alert_settings branch pushed this past the co
             PasswordResetSettings: password_reset_settings,
             SearchSettings: search_settings,
             ElasticsearchSettings: elasticsearch_settings,
+            StorageSettings: storage_settings,
         },
     )
     setup_dishka(container, app)
@@ -197,9 +221,32 @@ def make_app(  # noqa: C901 -- new alert_settings branch pushed this past the co
             cookie_name=cookie_name,
             # Each registered unit's private routers (plan 16, "The registry"),
             # so an app built without a unit serves none of its routes.
-            module_routers=collect_routers(unit.make_web_routers(cookie_name=cookie_name) for unit in units),
-        )
+            # Their upload routes get the same body limits as base's (Decision 36).
+            module_routers=collect_routers(
+                unit.make_web_routers(
+                    cookie_name=cookie_name,
+                    document_upload_max_body_bytes=document_upload_max_body_bytes(storage_settings),
+                    image_upload_max_body_bytes=image_upload_max_body_bytes(storage_settings),
+                )
+                for unit in units
+            ),
+            # The document upload route's own, larger body limit (docs/plans/12-file-storage.md,
+            # Decision 29), passed down the router chain the way cookie_name is.
+            document_upload_max_body_bytes=document_upload_max_body_bytes(storage_settings),
+            image_upload_max_body_bytes=image_upload_max_body_bytes(storage_settings),
+        ),
+        # Every route's body limit, plan 17's RATE_LIMIT_MAX_BODY_BYTES; the upload route declares a
+        # larger one of its own, which wins (docs/plans/12-file-storage.md, Decisions 28 and 29).
+        # On the root router, not on FastAPI(...): FastAPI puts an app-level limit outside every
+        # middleware, so its plain-text 413 would skip BodySizeLimitMiddleware and reach the client
+        # without the app's error shape. Switched off (Decision 55), nothing limits it here either.
+        max_body_size=rate_limit_settings.MAX_BODY_BYTES if rate_limit_settings.BODY_SIZE_ENABLED else None,
     )
+    # Public pictures on disk, at /files/{key} (docs/plans/12-file-storage.md, Decisions 15 and 35),
+    # for STORAGE_BACKEND=local only: on S3 or R2 the public bucket's own address serves them (Step
+    # 11), so the app serves no copy of its own.
+    if storage_settings.BACKEND == "local":
+        app.include_router(make_public_files_router())
     return app
 
 

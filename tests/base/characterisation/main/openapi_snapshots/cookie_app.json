@@ -454,7 +454,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserQm"
+                  "$ref": "#/components/schemas/OwnProfileQm"
                 }
               }
             }
@@ -535,7 +535,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserQm"
+                  "$ref": "#/components/schemas/OwnProfileQm"
                 }
               }
             }
@@ -884,6 +884,525 @@
             "CsrfToken": []
           }
         ]
+      }
+    },
+    "/api/v1/account/documents/": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "List My Documents",
+        "description": "Lists the logged-in user's own documents, newest first (docs/plans/12-file-storage.md, Step 6;\nFIL.D3.US.J2.A2). Scoped to the current user by construction, like ListApiKeys: there is no\nuser id to ask for, so nobody can ask for someone else's.",
+        "operationId": "list_my_documents_api_v1_account_documents__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyDocumentsSchema"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Upload My Document",
+        "description": "Uploads one of the logged-in user's private documents (docs/plans/12-file-storage.md, Step 6;\nFIL.D3.US.J2.A1, FIL.D5.AT.J1.A1, FIL.D5.AT.J1.A3).\n\n- The user's row is locked first (SELECT ... FOR UPDATE), so two uploads at once can't both\n  take the last place under the count limit.\n- A file over its size limit is refused before anything reads it; then the inspector decides\n  its type from its own bytes, never from its name (Decision 14).\n- It is stored byte for byte under a random private key in the user's own folder (Decision 12),\n  and its row records the SHA-256 fingerprint of exactly those bytes (Decision 8).\n- The file is written before its row, and deleted again if the commit fails (Decision 17).\n\nThe limits arrive as plain numbers, so core never reads shared's settings.",
+        "operationId": "upload_my_document_api_v1_account_documents__post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_my_document_api_v1_account_documents__post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyDocumentSchema"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": [],
+            "CsrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/account/documents/{document_id}/download/": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Download My Document",
+        "description": "Sends one of the logged-in user's own documents (docs/plans/12-file-storage.md, Step 6;\nFIL.D3.US.J2.A3, FIL.D5.AT.J2.A1).\n\nThe owner is checked every time the download is asked for (Decision 16): the document is\nlooked up among the user's own only, so someone else's is \"not found\", the same as an id that\nnever existed. Only then are its bytes fetched from storage.",
+        "operationId": "download_my_document_api_v1_account_documents__document_id__download__get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/documents/{document_id}/": {
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Delete My Document",
+        "description": "Deletes one of the logged-in user's own documents (docs/plans/12-file-storage.md, Step 6;\nFIL.D3.US.J2.A4, FIL.D5.AT.J2.A1).\n\n- The document is looked up among the user's own only, so someone else's is \"not found\", the\n  same as an id that never existed.\n- Its row is removed and committed first, then its file deleted (Decision 17): a crash in\n  between leaves a file no row points at, never a row whose file is gone.",
+        "operationId": "delete_my_document_api_v1_account_documents__document_id___delete",
+        "security": [
+          {
+            "APIKeyCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/account/images/": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Upload My Image",
+        "description": "Uploads the logged-in user's profile picture (docs/plans/12-file-storage.md, Step 7;\nFIL.D1.US.J1.A1, FIL.D5.AT.J1.A1, FIL.D5.AT.J1.A3).\n\n- The user's row is locked first (SELECT ... FOR UPDATE), so two uploads at once can't both\n  take the one place.\n- A file over its size limit is refused before anything reads it; then the inspector decides\n  it is a JPEG, PNG or WebP from its own bytes, under the pixel cap (Decision 13).\n- The user adds it to its own `images` field, which refuses a second one (Decision 26), before\n  any file is written.\n- It is kept byte for byte under a random public key in the user's own folder (Decisions 8, 12\n  and 27): written before the change is committed, and deleted again if the commit fails\n  (Decision 17).",
+        "operationId": "upload_my_image_api_v1_account_images__post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_my_image_api_v1_account_images__post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyImageSchema"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Content Too Large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "APIKeyCookie": [],
+            "CsrfToken": []
+          }
+        ]
+      }
+    },
+    "/api/v1/account/images/{image_id}/": {
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Delete My Image",
+        "description": "Deletes the logged-in user's profile picture (docs/plans/12-file-storage.md, Step 7;\nFIL.D1.US.J1.A3).\n\n- The user's row is locked first, as for an upload, so the two can't change the list at once.\n- The user removes the image from its own `images` field; an id it doesn't hold is \"not found\".\n- The change is committed first, then the file deleted (Decision 17): a crash in between leaves\n  a file no row points at, never a row whose file is gone.",
+        "operationId": "delete_my_image_api_v1_account_images__image_id___delete",
+        "security": [
+          {
+            "APIKeyCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "image_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Image Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/users/": {
@@ -2003,7 +2522,7 @@
           "Organizations"
         ],
         "summary": "List My Organizations",
-        "description": "- Open to any authenticated caller.\n- Lists the organizations the caller has an ACCEPTED membership in, with\n  their own role and each organization's member count.\n- User-scoped, like ListApiKeys: scoped to the caller's id by\n  construction, so no organization-scoped role check is needed.",
+        "description": "- Open to any authenticated caller.\n- Lists the organizations the caller has an ACCEPTED membership in, with\n  their own role and each organization's member count.\n- User-scoped, like ListApiKeys: scoped to the caller's id by\n  construction, so no organization-scoped role check is needed.\n- Each organization carries its images, the first being its logo.",
         "operationId": "list_my_organizations_api_v1_organizations__get",
         "security": [
           {
@@ -3361,7 +3880,7 @@
           "Organizations"
         ],
         "summary": "Search My Organizations",
-        "description": "- Open to any authenticated caller.\n- Finds the organizations the caller has an ACCEPTED membership in by the first letters of the\n  words in their name or description, a name match first.\n- User-scoped, like ListMyOrganizations: scoped to the caller's id by construction, so no\n  organization-scoped role check is needed, and no other organization can be found.",
+        "description": "- Open to any authenticated caller.\n- Finds the organizations the caller has an ACCEPTED membership in by the first letters of the\n  words in their name or description, a name match first.\n- User-scoped, like ListMyOrganizations: scoped to the caller's id by construction, so no\n  organization-scoped role check is needed, and no other organization can be found.\n- Each organization found carries its images, the first being its logo.",
         "operationId": "search_my_organizations_api_v1_organizations_search__get",
         "security": [
           {
@@ -3477,10 +3996,934 @@
           }
         }
       }
+    },
+    "/api/v1/organizations/{organization_id}/images/": {
+      "post": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Upload Organization Image",
+        "description": "Adds an image to an organization's `images` field (docs/plans/12-file-storage.md, Step 8;\nFIL.D2.OM.J1.A1, FIL.D5.AT.J1.A1, FIL.D5.AT.J1.A3).\n\n- Needs ADMIN (403 for a MEMBER, 404 for a non-member).\n- The organization's row is locked (SELECT ... FOR UPDATE), so two uploads at once can't both\n  take the last place.\n- A file over its size limit is refused before anything reads it; then the inspector decides\n  it is a JPEG, PNG or WebP from its own bytes, under the pixel cap (Decision 13).\n- The organization adds it last, refusing one over STORAGE_ORGANIZATION_IMAGES_MAX (Decisions 5\n  and 26), before any file is written.\n- It is kept byte for byte under a random public key in the organization's own folder\n  (Decisions 8, 12 and 27): written before the change is committed, and deleted again if the\n  commit fails (Decision 17).",
+        "operationId": "upload_organization_image_api_v1_organizations__organization_id__images__post",
+        "security": [
+          {
+            "APIKeyCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Organization Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_organization_image_api_v1_organizations__organization_id__images__post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationImageSchema"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{organization_id}/images/order/": {
+      "put": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Reorder Organization Images",
+        "description": "Puts an organization's images in a new order (docs/plans/12-file-storage.md, Step 8;\nFIL.D2.OM.J1.A3). The first becomes the logo (Decision 4).\n\n- Needs ADMIN (403 for a MEMBER, 404 for a non-member).\n- The organization's row is locked, so an upload or a delete at the same moment can't change the\n  list between the check and the commit.\n- The list must name every image exactly once (400 otherwise), and nothing changes then.",
+        "operationId": "reorder_organization_images_api_v1_organizations__organization_id__images_order__put",
+        "security": [
+          {
+            "APIKeyCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Organization Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderOrganizationImagesBody"
+              },
+              "examples": {
+                "yellow_first": {
+                  "summary": "Make the third image the logo",
+                  "value": {
+                    "image_ids": [
+                      "f2000000-0000-4000-8000-000000000003",
+                      "f2000000-0000-4000-8000-000000000001",
+                      "f2000000-0000-4000-8000-000000000002"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationImagesSchema"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{organization_id}/images/{image_id}/": {
+      "delete": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Delete Organization Image",
+        "description": "Deletes one of an organization's images (docs/plans/12-file-storage.md, Step 8; FIL.D2.OM.J1.A4).\nThe images after it move up, so deleting the logo makes the next image the logo (Decision 4).\n\n- Needs ADMIN (403 for a MEMBER, 404 for a non-member).\n- The organization's row is locked while its list changes.\n- An image not in this organization's list, another organization's included, is 404.\n- The change is committed, then the file deleted (Decision 17): a crash in between leaves a file\n  nothing links to, never a row pointing at a missing file.",
+        "operationId": "delete_organization_image_api_v1_organizations__organization_id__images__image_id___delete",
+        "security": [
+          {
+            "APIKeyCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Organization Id"
+            }
+          },
+          {
+            "name": "image_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Image Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{organization_id}/documents/": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "List Organization Documents",
+        "description": "Lists an organization's documents, newest first (docs/plans/12-file-storage.md, Step 9;\nFIL.D4.OM.J2.A2, FIL.D5.AT.J2.A1).\n\n- Open to every member (404 for a non-member, before anything is read; Decision 7).\n- Each document with a user document's fields plus who uploaded it; never its storage key.",
+        "operationId": "list_organization_documents_api_v1_organizations__organization_id__documents__get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Organization Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationDocumentsSchema"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Upload Organization Document",
+        "description": "Uploads one of an organization's documents (docs/plans/12-file-storage.md, Step 9;\nFIL.D4.OM.J2.A1, FIL.D5.AT.J1.A1, FIL.D5.AT.J1.A3).\n\n- Needs ADMIN, for now (403 for a MEMBER, 404 for a non-member; Decision 7).\n- The organization's row is locked (SELECT ... FOR UPDATE), so two uploads at once can't both\n  take the last place under the count limit.\n- A file over its size limit is refused before anything reads it; then the inspector decides\n  its type from its own bytes, never from its name (Decision 14).\n- It is stored byte for byte under a random private key in the organization's own folder\n  (Decision 12), with who uploaded it, and its row records the SHA-256 fingerprint of exactly\n  those bytes (Decision 8).\n- The file is written before its row, and deleted again if the commit fails (Decision 17).\n\nThe limits arrive as plain numbers, from base's FileLimits (Decision 37).",
+        "operationId": "upload_organization_document_api_v1_organizations__organization_id__documents__post",
+        "security": [
+          {
+            "APIKeyCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Organization Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_organization_document_api_v1_organizations__organization_id__documents__post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrganizationDocumentSchema"
+                }
+              }
+            }
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{organization_id}/documents/{document_id}/download/": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Download Organization Document",
+        "description": "Sends one of an organization's documents (docs/plans/12-file-storage.md, Step 9;\nFIL.D4.OM.J2.A2, FIL.D5.AT.J2.A1).\n\n- Open to every member (404 for a non-member; Decision 7), checked every time the download is\n  asked for (Decision 16).\n- The document is looked up among this organization's own only, so another organization's is\n  \"not found\", the same as an id that never existed (Decision 1). Only then are its bytes\n  fetched from storage.",
+        "operationId": "download_organization_document_api_v1_organizations__organization_id__documents__document_id__download__get",
+        "security": [
+          {
+            "APIKeyCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Organization Id"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organizations/{organization_id}/documents/{document_id}/": {
+      "delete": {
+        "tags": [
+          "Organizations"
+        ],
+        "summary": "Delete Organization Document",
+        "description": "Deletes one of an organization's documents (docs/plans/12-file-storage.md, Step 9;\nFIL.D4.OM.J2.A3, FIL.D5.AT.J2.A1).\n\n- Needs ADMIN, for now (403 for a MEMBER, 404 for a non-member; Decision 7).\n- The document is looked up among this organization's own only, so another organization's is\n  \"not found\", the same as an id that never existed.\n- Its row is removed and committed first, then its file deleted (Decision 17): a crash in\n  between leaves a file no row points at, never a row whose file is gone.",
+        "operationId": "delete_organization_document_api_v1_organizations__organization_id__documents__document_id___delete",
+        "security": [
+          {
+            "APIKeyCookie": [],
+            "CsrfToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "organization_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Organization Id"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/files/{key}": {
+      "get": {
+        "summary": "Get Public File",
+        "description": "A public picture, such as a profile picture, by its key. Open to anyone.",
+        "operationId": "get_public_file_files__key__get",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StructuredErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "Body_upload_my_document_api_v1_account_documents__post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "A PDF, JPEG, PNG or WebP file."
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_my_document_api_v1_account_documents__post"
+      },
+      "Body_upload_my_image_api_v1_account_images__post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "A JPEG, PNG or WebP image."
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_my_image_api_v1_account_images__post"
+      },
+      "Body_upload_organization_document_api_v1_organizations__organization_id__documents__post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "A PDF, JPEG, PNG or WebP file."
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_organization_document_api_v1_organizations__organization_id__documents__post"
+      },
+      "Body_upload_organization_image_api_v1_organizations__organization_id__images__post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "A JPEG, PNG or WebP image."
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_organization_image_api_v1_organizations__organization_id__images__post"
+      },
       "ChangeOrganizationMemberRoleBody": {
         "properties": {
           "role": {
@@ -3550,6 +4993,13 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/OrganizationImageResponse"
+            },
+            "type": "array",
+            "title": "Images"
           }
         },
         "type": "object",
@@ -3557,7 +5007,8 @@
           "id",
           "name",
           "description",
-          "created_at"
+          "created_at",
+          "images"
         ],
         "title": "CreateOrganizationResponse"
       },
@@ -3917,6 +5368,507 @@
         ],
         "title": "MemberSortingField"
       },
+      "MyDocumentSchema": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "content_type": {
+            "type": "string",
+            "title": "Content Type"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "download_url": {
+            "type": "string",
+            "title": "Download Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "filename",
+          "content_type",
+          "size_bytes",
+          "sha256",
+          "width",
+          "height",
+          "created_at",
+          "download_url"
+        ],
+        "title": "MyDocumentSchema",
+        "description": "One of my documents, as every route here answers it."
+      },
+      "MyDocumentsSchema": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/MyDocumentSchema"
+            },
+            "type": "array",
+            "title": "Documents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documents"
+        ],
+        "title": "MyDocumentsSchema"
+      },
+      "MyImageSchema": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "content_type": {
+            "type": "string",
+            "title": "Content Type"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "filename",
+          "content_type",
+          "size_bytes",
+          "sha256",
+          "width",
+          "height",
+          "position",
+          "created_at"
+        ],
+        "title": "MyImageSchema",
+        "description": "My picture, as the upload answers it and as my profile's `images` field shows it."
+      },
+      "OrganizationDocumentSchema": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "content_type": {
+            "type": "string",
+            "title": "Content Type"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "uploaded_by_user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uploaded By User Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "download_url": {
+            "type": "string",
+            "title": "Download Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "filename",
+          "content_type",
+          "size_bytes",
+          "sha256",
+          "width",
+          "height",
+          "uploaded_by_user_id",
+          "created_at",
+          "download_url"
+        ],
+        "title": "OrganizationDocumentSchema",
+        "description": "One of an organization's documents, as every route here answers it."
+      },
+      "OrganizationDocumentsSchema": {
+        "properties": {
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/OrganizationDocumentSchema"
+            },
+            "type": "array",
+            "title": "Documents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documents"
+        ],
+        "title": "OrganizationDocumentsSchema"
+      },
+      "OrganizationImageQm": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "content_type": {
+            "type": "string",
+            "title": "Content Type"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "filename",
+          "content_type",
+          "size_bytes",
+          "sha256",
+          "width",
+          "height",
+          "position",
+          "created_at"
+        ],
+        "title": "OrganizationImageQm"
+      },
+      "OrganizationImageResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "content_type": {
+            "type": "string",
+            "title": "Content Type"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "filename",
+          "content_type",
+          "size_bytes",
+          "sha256",
+          "width",
+          "height",
+          "position",
+          "created_at"
+        ],
+        "title": "OrganizationImageResponse",
+        "description": "One image's fields, as the upload, the reorder and the update answer them\n(docs/plans/12-file-storage.md, \"What the API returns\"): the same fields as a user's picture.\nNever its storage key, but its link, which comes from the storage port (Decision 9)."
+      },
+      "OrganizationImageSchema": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "content_type": {
+            "type": "string",
+            "title": "Content Type"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "filename",
+          "content_type",
+          "size_bytes",
+          "sha256",
+          "width",
+          "height",
+          "position",
+          "created_at"
+        ],
+        "title": "OrganizationImageSchema",
+        "description": "One of an organization's images, as the upload and the reorder answer it."
+      },
+      "OrganizationImagesSchema": {
+        "properties": {
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/OrganizationImageSchema"
+            },
+            "type": "array",
+            "title": "Images"
+          }
+        },
+        "type": "object",
+        "required": [
+          "images"
+        ],
+        "title": "OrganizationImagesSchema",
+        "description": "The organization's whole `images` list, in order."
+      },
       "OrganizationMemberQm": {
         "properties": {
           "membership_id": {
@@ -3998,6 +5950,13 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/OrganizationImageQm"
+            },
+            "type": "array",
+            "title": "Images"
           }
         },
         "type": "object",
@@ -4007,7 +5966,8 @@
           "description",
           "role",
           "member_count",
-          "created_at"
+          "created_at",
+          "images"
         ],
         "title": "OrganizationQm"
       },
@@ -4028,6 +5988,95 @@
           "name"
         ],
         "title": "OrganizationSortingField"
+      },
+      "OwnProfileQm": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "phone_number": {
+            "type": "string",
+            "title": "Phone Number"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/UserImageQm"
+            },
+            "type": "array",
+            "title": "Images"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "email",
+          "phone_number",
+          "role",
+          "is_active",
+          "created_at",
+          "updated_at",
+          "description",
+          "images"
+        ],
+        "title": "OwnProfileQm"
+      },
+      "ReorderOrganizationImagesBody": {
+        "properties": {
+          "image_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Image Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "image_ids"
+        ],
+        "title": "ReorderOrganizationImagesBody",
+        "description": "Every image's id, once each, in the new order; the first becomes the logo."
       },
       "RequestPasswordResetRequest": {
         "properties": {
@@ -4227,13 +6276,21 @@
           "description": {
             "type": "string",
             "title": "Description"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/OrganizationImageResponse"
+            },
+            "type": "array",
+            "title": "Images"
           }
         },
         "type": "object",
         "required": [
           "id",
           "name",
-          "description"
+          "description",
+          "images"
         ],
         "title": "UpdateOrganizationResponse"
       },
@@ -4370,6 +6427,80 @@
           "updated_at"
         ],
         "title": "UpdateUserProfileResponse"
+      },
+      "UserImageQm": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "content_type": {
+            "type": "string",
+            "title": "Content Type"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "filename",
+          "content_type",
+          "size_bytes",
+          "sha256",
+          "width",
+          "height",
+          "position",
+          "created_at"
+        ],
+        "title": "UserImageQm"
       },
       "UserQm": {
         "properties": {

@@ -2,16 +2,18 @@ import pytest
 
 from app.base.core.common.value_objects.description import Description
 from app.base.core.queries.get_own_profile import GetOwnProfile
-from app.base.core.queries.models.user import UserQm
+from app.base.core.queries.models.own_profile import OwnProfileQm
 from tests.base.unit.core.common.authorization.factories import create_current_user_service
 from tests.base.unit.core.common.services.factories import create_super_user, create_user
+from tests.base.unit.core.queries.test_own_profile_images import FakeFileLinks
 
 # Seeing my own profile (docs/plans/user-stories/account-user-stories.md).
 pytestmark = pytest.mark.story("USR.D2.US.J3.A1")
 
 
-def _expected_qm(user: object) -> UserQm:
-    return UserQm(
+def _expected_qm(user: object) -> OwnProfileQm:
+    # The own-profile answer, OwnProfileQm since docs/plans/12-file-storage.md (Decision 33).
+    return OwnProfileQm(
         id=user.id_,  # type: ignore[attr-defined]
         username=user.username.value,  # type: ignore[attr-defined]
         email=user.email.value,  # type: ignore[attr-defined]
@@ -24,13 +26,15 @@ def _expected_qm(user: object) -> UserQm:
         # the expected profile says None (test_includes_the_users_description
         # covers one that has a description).
         description=None,
+        # Neither has a picture (test_own_profile_images.py covers one that has).
+        images=[],
     )
 
 
 @pytest.mark.asyncio
 async def test_returns_the_current_users_own_profile() -> None:
     user = create_user()
-    sut = GetOwnProfile(current_user_service=create_current_user_service(user))
+    sut = GetOwnProfile(current_user_service=create_current_user_service(user), file_links=FakeFileLinks())
 
     result = await sut.execute()
 
@@ -44,7 +48,7 @@ async def test_matches_whatever_user_it_resolves_to_not_a_hardcoded_shape() -> N
     # stay active -- CurrentUserService itself refuses to resolve an
     # inactive user at all, regardless of identity mechanism.
     user = create_super_user()
-    sut = GetOwnProfile(current_user_service=create_current_user_service(user))
+    sut = GetOwnProfile(current_user_service=create_current_user_service(user), file_links=FakeFileLinks())
 
     result = await sut.execute()
 
@@ -58,7 +62,7 @@ async def test_includes_the_users_description() -> None:
     # which read as None.
     user = create_user()
     user.description = Description("Genius, billionaire, philanthropist.")
-    sut = GetOwnProfile(current_user_service=create_current_user_service(user))
+    sut = GetOwnProfile(current_user_service=create_current_user_service(user), file_links=FakeFileLinks())
 
     result = await sut.execute()
 

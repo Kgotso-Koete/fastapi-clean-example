@@ -20,7 +20,7 @@ from app.base.core.commands.ports.search_index_rebuilder import SearchIndexRebui
 from app.base.core.common.events.domain_event import DomainEvent
 from app.base.core.common.ports.account_deletion_participant import AccountDeletionParticipant
 from app.base.core.common.ports.event_handler import EventHandler
-from app.shared.main.ioc.providers import SharedEmailProvider
+from app.shared.main.ioc.providers import SharedEmailProvider, SharedFileLinksProvider, SharedStorageProvider
 
 # The name other units use for this one in their NEEDS.
 NAME: str = "shared"
@@ -37,10 +37,13 @@ CLI_SUBSCRIPTIONS: Mapping[type[DomainEvent], Sequence[type[EventHandler[Any]]]]
 # The email binding, at each entrypoint that sends email: the web app (its
 # error alerting and Notifications' handlers), the CLI and the worker
 # (Notifications' handlers). The public API sends none, so its list is empty.
-WEB_PROVIDERS: tuple[type[Provider], ...] = (SharedEmailProvider,)
-PUBLIC_API_PROVIDERS: tuple[type[Provider], ...] = ()
+# File storage (docs/plans/12-file-storage.md, Step 6): the web app, whose routes upload and download
+# files. The worker joins it at Step 10, to delete an owner's files. The read-only image links
+# (Decision 34) at both apps that show a user's own profile; the public API gets nothing else.
+WEB_PROVIDERS: tuple[type[Provider], ...] = (SharedEmailProvider, SharedStorageProvider, SharedFileLinksProvider)
+PUBLIC_API_PROVIDERS: tuple[type[Provider], ...] = (SharedFileLinksProvider,)
 CLI_PROVIDERS: tuple[type[Provider], ...] = (SharedEmailProvider,)
-WORKER_PROVIDERS: tuple[type[Provider], ...] = (SharedEmailProvider,)
+WORKER_PROVIDERS: tuple[type[Provider], ...] = (SharedEmailProvider, SharedStorageProvider)
 
 # Its table-mapping functions: none. shared stores nothing of its own.
 TABLE_MAPPINGS: tuple[Callable[[], None], ...] = ()
@@ -57,8 +60,11 @@ SEARCH_INDEX_REBUILDERS: tuple[type[SearchIndexRebuilder], ...] = ()
 
 
 # Its private routers: none. shared serves no routes. The registry asks every
-# unit, so the function is here and returns nothing.
-def make_web_routers(*, cookie_name: str) -> Sequence[APIRouter]:
+# unit, so the function is here and returns nothing. It has no upload route, so it ignores the
+# upload limits (docs/plans/12-file-storage.md, Decision 36).
+def make_web_routers(
+    *, cookie_name: str, document_upload_max_body_bytes: int, image_upload_max_body_bytes: int
+) -> Sequence[APIRouter]:
     return ()
 
 

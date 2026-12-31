@@ -1,4 +1,5 @@
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -6,8 +7,10 @@ from pydantic import ValidationError
 from app.base.main.config.loader import (
     AppEnvConfig,
     CeleryEnvConfig,
+    ConflictingStorageSettingsError,
     CsrfEnvConfig,
     MetricsEnvConfig,
+    MissingStorageSettingsError,
     OrganizationEnvConfig,
     PasswordResetEnvConfig,
     PostgresEnvConfig,
@@ -16,6 +19,7 @@ from app.base.main.config.loader import (
     SecurityHeadersEnvConfig,
     SessionEnvConfig,
     SqlaEnvConfig,
+    StorageEnvConfig,
     load_alert_settings,
     load_api_key_settings,
     load_app_settings,
@@ -35,9 +39,18 @@ from app.base.main.config.loader import (
     load_security_headers_settings,
     load_session_settings,
     load_sqla_settings,
+    load_storage_settings,
 )
 from app.base.main.config.logging_ import LoggingLevel
 from app.base.main.config.settings import PasswordResetSettings, SessionSettings
+
+
+@pytest.fixture(autouse=True)
+def _storage_settings_ignore_the_developers_env_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    # load_storage_settings reads the project's .env, which holds a developer's own storage settings,
+    # real S3 ones included (docs/plans/12-file-storage.md, Step 12). The storage tests set exactly
+    # what they test, so the file is left out of StorageEnvConfig for every test here.
+    monkeypatch.setitem(StorageEnvConfig.model_config, "env_file", None)
 
 
 @pytest.mark.parametrize(
@@ -732,3 +745,226 @@ def test_a_reset_links_lifetime_refuses_zero_and_more_than_a_day(minutes: int) -
 @pytest.mark.story("SEC.D4.US.J1.A1")
 def test_a_reset_links_lifetime_accepts_exactly_a_day() -> None:
     assert PasswordResetSettings(TOKEN_LIFETIME_MIN=1440).token_lifetime == timedelta(hours=24)
+
+
+# File storage (docs/plans/12-file-storage.md, Step 4): where files live. The size and count limits
+# join these settings with the steps whose use cases read them (Steps 6 to 8), and the S3 ones with
+# the S3 adapter (Step 11).
+@pytest.mark.story("FIL.D7.OP.J1.A1")
+def test_load_storage_settings_reads_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    # An unusual folder, so the default can't pass by accident. "local" is the only backend until
+    # the S3 adapter arrives.
+    monkeypatch.setenv("STORAGE_BACKEND", "local")
+    monkeypatch.setenv("STORAGE_LOCAL_ROOT", "/srv/app-files")
+
+    sut = load_storage_settings()
+
+    assert sut.BACKEND == "local"
+    assert sut.LOCAL_ROOT == Path("/srv/app-files")
+
+
+@pytest.mark.story("FIL.D7.OP.J1.A1")
+def test_files_are_kept_on_the_servers_disk_under_var_storage_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The smallest viable default (AGENTS.md Clause 6.7): a folder in the project, needing nothing but
+    # the app. A relative path, so it lands in /code/var/storage in the containers and in the project
+    # folder when the app runs on the computer. _env_file=None, so a developer's .env can't supply it.
+    monkeypatch.delenv("STORAGE_BACKEND", raising=False)
+    monkeypatch.delenv("STORAGE_LOCAL_ROOT", raising=False)
+
+    sut = StorageEnvConfig(_env_file=None)
+
+    assert sut.BACKEND == "local"
+    assert sut.LOCAL_ROOT == Path("var/storage")
+
+
+# A user's documents (docs/plans/12-file-storage.md, Step 6; Decision 6): how large one may be, and
+# how many one user may hold. UploadMyDocument's own tests use plain values; these prove the
+# variables reach it.
+@pytest.mark.story("FIL.D3.US.J2.A1")
+def test_load_storage_settings_reads_the_document_limits_from_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Unusual values, so a default can't pass by accident.
+    monkeypatch.setenv("STORAGE_DOCUMENT_MAX_BYTES", "2097152")
+    monkeypatch.setenv("STORAGE_DOCUMENTS_MAX", "3")
+
+    sut = load_storage_settings()
+
+    assert sut.DOCUMENT_MAX_BYTES == 2097152
+    assert sut.DOCUMENTS_MAX == 3
+
+
+@pytest.mark.story("FIL.D3.US.J2.A1")
+def test_a_document_may_be_10_mib_and_a_user_may_hold_10_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("STORAGE_DOCUMENT_MAX_BYTES", raising=False)
+    monkeypatch.delenv("STORAGE_DOCUMENTS_MAX", raising=False)
+
+    sut = StorageEnvConfig(_env_file=None)
+
+    assert sut.DOCUMENT_MAX_BYTES == 10 * 1024 * 1024
+    assert sut.DOCUMENTS_MAX == 10
+
+
+# A user's picture (docs/plans/12-file-storage.md, Step 7; Decision 6): how large it may be.
+# UploadMyImage's own tests use a plain value; these prove the variable reaches it.
+@pytest.mark.story("FIL.D1.US.J1.A1")
+def test_load_storage_settings_reads_the_image_limit_from_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("STORAGE_IMAGE_MAX_BYTES", "1048576")
+
+    assert load_storage_settings().IMAGE_MAX_BYTES == 1048576
+
+
+@pytest.mark.story("FIL.D1.US.J1.A1")
+def test_an_image_may_be_5_mib_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("STORAGE_IMAGE_MAX_BYTES", raising=False)
+
+    assert StorageEnvConfig(_env_file=None).IMAGE_MAX_BYTES == 5 * 1024 * 1024
+
+
+# An organization's images (docs/plans/12-file-storage.md, Step 8; Decisions 5 and 37): how many it
+# may hold, Organizations' own rule, so one of its settings. UploadOrganizationImage's own tests use a
+# plain value; these prove the variable reaches it.
+@pytest.mark.story("FIL.D2.OM.J1.A1")
+def test_load_organization_settings_reads_the_images_limit_from_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ORGANIZATION_IMAGES_MAX", "4")
+
+    assert load_organization_settings().IMAGES_MAX == 4
+
+
+@pytest.mark.story("FIL.D2.OM.J1.A1")
+def test_an_organization_may_hold_10_images_by_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ORGANIZATION_IMAGES_MAX", raising=False)
+
+    assert OrganizationEnvConfig(_env_file=None).IMAGES_MAX == 10
+
+
+@pytest.mark.story("FIL.D7.OP.J1.A1")
+@pytest.mark.parametrize("backend", ["ftp", "s3"])
+def test_an_unknown_storage_backend_stops_start_up(monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
+    # A typo must never quietly pick a backend, as SEARCH_BACKEND and RATE_LIMIT_STORE refuse one.
+    # "s3" too: the provider is named instead (docs/plans/12-file-storage.md, Decision 41).
+    monkeypatch.setenv("STORAGE_BACKEND", backend)
+
+    with pytest.raises(ValidationError, match="BACKEND"):
+        load_storage_settings()
+
+
+# AWS S3 and Cloudflare R2 (docs/plans/12-file-storage.md, Step 11; Decisions 10, 11, 15 and 16):
+# one adapter, told apart only by these settings. The adapter's own tests use plain values; these
+# prove the variables reach it.
+_S3_VARIABLES = (
+    "STORAGE_S3_ENDPOINT_URL",
+    "STORAGE_S3_REGION",
+    "STORAGE_S3_PUBLIC_BUCKET",
+    "STORAGE_S3_PRIVATE_BUCKET",
+    "STORAGE_S3_PUBLIC_BASE_URL",
+    "STORAGE_S3_ACCESS_KEY_ID",
+    "STORAGE_S3_SECRET_ACCESS_KEY",
+    "STORAGE_SIGNED_URL_TTL_S",
+)
+
+
+@pytest.mark.story("FIL.D7.OP.J1.A1")
+def test_load_storage_settings_reads_the_s3_settings_from_env_vars(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Cloudflare R2's shape (its boto3 page): an account endpoint and the region "auto". Unusual
+    # values, so a default can't pass by accident.
+    monkeypatch.setenv("STORAGE_BACKEND", "r2")
+    monkeypatch.setenv("STORAGE_S3_ENDPOINT_URL", "https://abc123.r2.cloudflarestorage.com")
+    monkeypatch.setenv("STORAGE_S3_REGION", "auto")
+    monkeypatch.setenv("STORAGE_S3_PUBLIC_BUCKET", "example-public")
+    monkeypatch.setenv("STORAGE_S3_PRIVATE_BUCKET", "example-private")
+    monkeypatch.setenv("STORAGE_S3_PUBLIC_BASE_URL", "https://files.example.com")
+    monkeypatch.setenv("STORAGE_S3_ACCESS_KEY_ID", "example-key-id")
+    monkeypatch.setenv("STORAGE_S3_SECRET_ACCESS_KEY", "example-secret")
+    monkeypatch.setenv("STORAGE_SIGNED_URL_TTL_S", "90")
+
+    sut = load_storage_settings()
+
+    assert sut.BACKEND == "r2"
+    assert (sut.S3_ENDPOINT_URL, sut.S3_REGION) == ("https://abc123.r2.cloudflarestorage.com", "auto")
+    assert (sut.S3_PUBLIC_BUCKET, sut.S3_PRIVATE_BUCKET) == ("example-public", "example-private")
+    assert sut.S3_PUBLIC_BASE_URL == "https://files.example.com"
+    assert (sut.S3_ACCESS_KEY_ID, sut.S3_SECRET_ACCESS_KEY) == ("example-key-id", "example-secret")
+    assert sut.SIGNED_URL_TTL_S == 90
+
+
+@pytest.mark.story("FIL.D7.OP.J1.A1")
+def test_a_download_link_lasts_60_seconds_and_there_is_no_endpoint_by_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 60 seconds, as Zulip's SIGNED_UPLOAD_URL_DURATION (Decision 16). No endpoint, which is what
+    # STORAGE_BACKEND=aws takes (Decision 41); us-east-1 is a real AWS region.
+    for name in _S3_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+
+    sut = StorageEnvConfig(_env_file=None)
+
+    assert sut.SIGNED_URL_TTL_S == 60
+    assert (sut.S3_ENDPOINT_URL, sut.S3_REGION) == ("", "us-east-1")
+
+
+@pytest.mark.story("FIL.D7.OP.J1.A1")
+def test_s3_without_its_buckets_keys_or_public_address_stops_start_up_naming_them_never_their_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Plan 17's rule for start-up refusals (Decision 89): name what's wrong, never a value, since
+    # the secret key is among them (AGENTS.md Clause 11.2).
+    for name in _S3_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("STORAGE_BACKEND", "aws")
+    monkeypatch.setenv("STORAGE_S3_PUBLIC_BUCKET", "example-public")
+    monkeypatch.setenv("STORAGE_S3_SECRET_ACCESS_KEY", "do-not-print-this-secret")
+
+    with pytest.raises(MissingStorageSettingsError) as refused:
+        load_storage_settings()
+
+    message = str(refused.value)
+    assert "STORAGE_BACKEND=aws" in message
+    for missing in ("STORAGE_S3_PRIVATE_BUCKET", "STORAGE_S3_PUBLIC_BASE_URL", "STORAGE_S3_ACCESS_KEY_ID"):
+        assert missing in message
+    for given in ("STORAGE_S3_PUBLIC_BUCKET", "STORAGE_S3_SECRET_ACCESS_KEY"):
+        assert given not in message
+    assert "do-not-print-this-secret" not in message
+    assert "example-public" not in message
+
+
+def _complete_s3_settings(monkeypatch: pytest.MonkeyPatch, backend: str) -> None:
+    # Every setting the adapter needs except the endpoint, which the tests below set or leave out.
+    for name in _S3_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("STORAGE_BACKEND", backend)
+    monkeypatch.setenv("STORAGE_S3_PUBLIC_BUCKET", "example-public")
+    monkeypatch.setenv("STORAGE_S3_PRIVATE_BUCKET", "example-private")
+    monkeypatch.setenv("STORAGE_S3_PUBLIC_BASE_URL", "https://files.example.com")
+    monkeypatch.setenv("STORAGE_S3_ACCESS_KEY_ID", "example-key-id")
+    monkeypatch.setenv("STORAGE_S3_SECRET_ACCESS_KEY", "example-secret")
+
+
+@pytest.mark.story("FIL.D7.OP.J1.A1")
+@pytest.mark.parametrize("backend", ["r2", "s3-compatible"])
+def test_r2_or_another_s3_compatible_service_without_its_endpoint_stops_start_up(
+    monkeypatch: pytest.MonkeyPatch, backend: str
+) -> None:
+    # Without an endpoint boto3 would send these keys to AWS (Decision 41), a confusing failure at the
+    # first upload; refused at start-up instead, naming the setting.
+    _complete_s3_settings(monkeypatch, backend)
+
+    with pytest.raises(MissingStorageSettingsError) as refused:
+        load_storage_settings()
+
+    assert f"STORAGE_BACKEND={backend}" in str(refused.value)
+    assert "STORAGE_S3_ENDPOINT_URL" in str(refused.value)
+
+
+@pytest.mark.story("FIL.D7.OP.J1.A1")
+def test_aws_with_an_endpoint_stops_start_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    # An endpoint left over from R2 would send AWS keys to Cloudflare (Decision 41). The message names
+    # the setting, never its value.
+    _complete_s3_settings(monkeypatch, "aws")
+    monkeypatch.setenv("STORAGE_S3_ENDPOINT_URL", "https://abc123.r2.cloudflarestorage.com")
+
+    with pytest.raises(ConflictingStorageSettingsError) as refused:
+        load_storage_settings()
+
+    message = str(refused.value)
+    assert "STORAGE_BACKEND=aws" in message
+    assert "STORAGE_S3_ENDPOINT_URL" in message
+    assert "abc123" not in message

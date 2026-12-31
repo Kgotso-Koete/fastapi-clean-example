@@ -27,9 +27,11 @@ class SqlaOrganizationRepository(OrganizationRepository):
         except SQLAlchemyError as e:
             raise StorageError from e
 
-    async def get_by_id(self, organization_id: OrganizationId) -> Organization | None:
+    async def get_by_id(self, organization_id: OrganizationId, *, for_update: bool = False) -> Organization | None:
         try:
-            return await self._session.get(Organization, organization_id)
+            # with_for_update locks the row until the commit, as base's SqlaUserTxStorage does for a
+            # user (docs/plans/12-file-storage.md, Decision 26).
+            return await self._session.get(Organization, organization_id, with_for_update=for_update)
         except SQLAlchemyError as e:
             raise StorageError from e
 

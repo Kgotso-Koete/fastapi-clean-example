@@ -31,6 +31,8 @@ from app.base.outbound.persistence_sqla.mappings.outbox_message import map_event
 from app.base.outbound.persistence_sqla.mappings.password_reset_token import map_password_reset_tokens_table
 from app.base.outbound.persistence_sqla.mappings.rate_limit_bucket import map_rate_limit_buckets_table
 from app.base.outbound.persistence_sqla.mappings.user import map_users_table
+from app.base.outbound.persistence_sqla.mappings.user_document import map_user_documents_table
+from app.base.outbound.persistence_sqla.mappings.user_image import map_user_images_table
 from app.base.outbound.persistence_sqla.mappings.user_search_index import map_user_search_index
 from app.base.outbound.persistence_sqla.registry import mapper_registry
 
@@ -62,6 +64,11 @@ def map_tables(*, module_mappings: Sequence[Callable[[], None]]) -> None:
     map_rate_limit_buckets_table()
     # The password-reset tokens (docs/plans/17-security.md, Step 4b).
     map_password_reset_tokens_table()
+    # A user's private documents (docs/plans/12-file-storage.md, Step 6).
+    map_user_documents_table()
+    # A user's images, which the users mapping's `images` link loads (docs/plans/12-file-storage.md,
+    # Step 7).
+    map_user_images_table()
     # Then each registered unit's tables, after base's, which they may reference.
     for map_unit_tables in module_mappings:
         map_unit_tables()

@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator, Iterator, Sequence
+from pathlib import Path
 from typing import Final, cast
 
 import asgi_lifespan
@@ -23,6 +24,7 @@ from app.base.main.worker import (
 )
 from app.base.main.worker.celery_app import celery_app as _worker_celery_app
 from app.base.outbound.persistence_sqla.registry import mapper_registry
+from app.shared.main.config.settings import StorageSettings
 from tests.base.integration.with_infra.csrf import follow_csrf_contract
 
 LIFESPAN_MANAGER_STARTUP_TIMEOUT_S: Final[int] = 30
@@ -69,12 +71,27 @@ def it_units() -> Sequence[Unit]:
 
 
 @pytest.fixture
-def it_fastapi_app(it_di_overrides: Sequence[Provider], it_units: Sequence[Unit]) -> FastAPI:
+def it_storage_settings(tmp_path: Path) -> StorageSettings:
+    """
+    File storage for one test (docs/plans/12-file-storage.md, Step 6): files go to the test's own
+    temporary folder, never the project's var/storage/, which the test stack mounts and the
+    development stack uses. Override in a test module for other limits. Keep the same signature.
+    """
+    return StorageSettings(LOCAL_ROOT=tmp_path)
+
+
+@pytest.fixture
+def it_fastapi_app(
+    it_di_overrides: Sequence[Provider],
+    it_units: Sequence[Unit],
+    it_storage_settings: StorageSettings,
+) -> FastAPI:
     return make_app(
         _EagerCeleryProvider(),
         *it_di_overrides,
         units=it_units,
         app_settings=AppSettings(DEBUG_MODE=False),
+        storage_settings=it_storage_settings,
         # Pinned rather than left to load_celery_settings()'s ambient .env
         # value -- _EagerCeleryProvider above already assumes the
         # Celery-enabled (staging-to-outbox) code path, so this suite's

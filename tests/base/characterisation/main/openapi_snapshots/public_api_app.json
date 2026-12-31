@@ -443,7 +443,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/UserQm"
+                  "$ref": "#/components/schemas/OwnProfileQm"
                 }
               }
             }
@@ -492,7 +492,7 @@
           "Organizations"
         ],
         "summary": "List My Organizations",
-        "description": "- Open to any authenticated caller.\n- Lists the organizations the caller has an ACCEPTED membership in, with\n  their own role and each organization's member count.\n- User-scoped, like ListApiKeys: scoped to the caller's id by\n  construction, so no organization-scoped role check is needed.",
+        "description": "- Open to any authenticated caller.\n- Lists the organizations the caller has an ACCEPTED membership in, with\n  their own role and each organization's member count.\n- User-scoped, like ListApiKeys: scoped to the caller's id by\n  construction, so no organization-scoped role check is needed.\n- Each organization carries its images, the first being its logo.",
         "operationId": "list_my_organizations_v1_organizations__get",
         "security": [
           {
@@ -1087,6 +1087,80 @@
         ],
         "title": "MemberSortingField"
       },
+      "OrganizationImageQm": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "content_type": {
+            "type": "string",
+            "title": "Content Type"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "filename",
+          "content_type",
+          "size_bytes",
+          "sha256",
+          "width",
+          "height",
+          "position",
+          "created_at"
+        ],
+        "title": "OrganizationImageQm"
+      },
       "OrganizationMemberQm": {
         "properties": {
           "membership_id": {
@@ -1168,6 +1242,13 @@
             "type": "string",
             "format": "date-time",
             "title": "Created At"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/OrganizationImageQm"
+            },
+            "type": "array",
+            "title": "Images"
           }
         },
         "type": "object",
@@ -1177,7 +1258,8 @@
           "description",
           "role",
           "member_count",
-          "created_at"
+          "created_at",
+          "images"
         ],
         "title": "OrganizationQm"
       },
@@ -1199,38 +1281,7 @@
         ],
         "title": "OrganizationSortingField"
       },
-      "SortingOrder": {
-        "type": "string",
-        "enum": [
-          "asc",
-          "desc"
-        ],
-        "title": "SortingOrder"
-      },
-      "StructuredErrorResponse": {
-        "properties": {
-          "code": {
-            "type": "string",
-            "title": "Code"
-          },
-          "message": {
-            "type": "string",
-            "title": "Message"
-          },
-          "details": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Details"
-          }
-        },
-        "type": "object",
-        "required": [
-          "code"
-        ],
-        "title": "StructuredErrorResponse",
-        "description": "Response body produced by ``structured()``."
-      },
-      "UserQm": {
+      "OwnProfileQm": {
         "properties": {
           "id": {
             "type": "string",
@@ -1277,6 +1328,13 @@
               }
             ],
             "title": "Description"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/UserImageQm"
+            },
+            "type": "array",
+            "title": "Images"
           }
         },
         "type": "object",
@@ -1289,9 +1347,115 @@
           "is_active",
           "created_at",
           "updated_at",
-          "description"
+          "description",
+          "images"
         ],
-        "title": "UserQm"
+        "title": "OwnProfileQm"
+      },
+      "SortingOrder": {
+        "type": "string",
+        "enum": [
+          "asc",
+          "desc"
+        ],
+        "title": "SortingOrder"
+      },
+      "StructuredErrorResponse": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "details": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "StructuredErrorResponse",
+        "description": "Response body produced by ``structured()``."
+      },
+      "UserImageQm": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url"
+          },
+          "filename": {
+            "type": "string",
+            "title": "Filename"
+          },
+          "content_type": {
+            "type": "string",
+            "title": "Content Type"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "position": {
+            "type": "integer",
+            "title": "Position"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "filename",
+          "content_type",
+          "size_bytes",
+          "sha256",
+          "width",
+          "height",
+          "position",
+          "created_at"
+        ],
+        "title": "UserImageQm"
       },
       "ValidationError": {
         "properties": {

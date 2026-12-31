@@ -1,4 +1,5 @@
 from abc import abstractmethod
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol, TypedDict
 from uuid import UUID
@@ -10,6 +11,21 @@ from app.modules.organizations.core.common.entities.organization import Organiza
 from app.modules.organizations.core.common.entities.organization_membership import OrganizationRole
 
 
+class OrganizationImageQm(TypedDict):
+    # One of the organization's images as the answer shows it (docs/plans/12-file-storage.md,
+    # "What the API returns"): never its storage key, but its link (Decision 9).
+    id: UUID
+    url: str
+    filename: str
+    content_type: str
+    size_bytes: int
+    sha256: str
+    width: int | None
+    height: int | None
+    position: int  # 0 is the logo (Decision 4)
+    created_at: datetime
+
+
 class OrganizationQm(TypedDict):
     id: UUID
     name: str
@@ -17,6 +33,10 @@ class OrganizationQm(TypedDict):
     role: OrganizationRole  # the CALLER's role in this organization
     member_count: int  # accepted memberships only -- see the plan's "Member count" note
     created_at: datetime
+    # In position order, [] when it has none (docs/plans/12-file-storage.md, Decision 26). The
+    # readers and search adapters leave it empty; the query use cases fill it from images_for
+    # (Decision 38).
+    images: list[OrganizationImageQm]
 
 
 class ListMyOrganizationsQm(TypedDict):
@@ -73,6 +93,25 @@ class ListMyInvitationsQm(TypedDict):
     offset: int
 
 
+class StoredOrganizationImageQm(TypedDict):
+    """
+    One of an organization's images as stored (docs/plans/12-file-storage.md, Decision 38), for the
+    query use cases only: they turn `storage_key` into the image's link through FileLinks, and never
+    send the key itself (Decision 9).
+    """
+
+    id: UUID
+    storage_key: str
+    filename: str
+    content_type: str
+    size_bytes: int
+    sha256: str
+    width: int | None
+    height: int | None
+    position: int  # 0 is the logo (Decision 4)
+    created_at: datetime
+
+
 class OrganizationReader(Protocol):
     """
     Read-only, and performs NO authorization of its own -- who may call
@@ -112,4 +151,12 @@ class OrganizationReader(Protocol):
     ) -> ListMyInvitationsQm:
         """This user's own PENDING, UNEXPIRED invitations, across every
         organization -- an expired one can no longer be accepted."""
+        ...
+
+    @abstractmethod
+    async def images_for(self, organization_ids: Sequence[UUID]) -> dict[UUID, list[StoredOrganizationImageQm]]:
+        """The images of these organizations, each list in position order, in one read
+        (docs/plans/12-file-storage.md, Decision 38). An organization without images has no
+        entry. The caller has already found these organizations for its own caller, so this
+        read checks nothing itself."""
         ...

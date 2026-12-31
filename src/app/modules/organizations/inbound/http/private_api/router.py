@@ -23,6 +23,10 @@ from app.modules.organizations.inbound.http.private_api.list_my_organizations im
 from app.modules.organizations.inbound.http.private_api.list_organization_members import (
     make_list_organization_members_router,
 )
+from app.modules.organizations.inbound.http.private_api.organization_documents import (
+    make_organization_documents_router,
+)
+from app.modules.organizations.inbound.http.private_api.organization_images import make_organization_images_router
 from app.modules.organizations.inbound.http.private_api.remove_organization_member import (
     make_remove_organization_member_router,
 )
@@ -35,7 +39,9 @@ from app.modules.organizations.inbound.http.private_api.search_my_organizations 
 from app.modules.organizations.inbound.http.private_api.update_organization import make_update_organization_router
 
 
-def make_organizations_router(*, cookie_name: str) -> APIRouter:
+def make_organizations_router(
+    *, cookie_name: str, document_upload_max_body_bytes: int, image_upload_max_body_bytes: int
+) -> APIRouter:
     # Same shape as users/router.py: cookie-authenticated, one sub-router
     # per use case, grown one route at a time as each plan step lands.
     router = APIRouter(
@@ -63,4 +69,9 @@ def make_organizations_router(*, cookie_name: str) -> APIRouter:
     # route; the PATCH and DELETE routes on /{organization_id}/ match the path but not the method,
     # and Starlette serves a full match before them.
     router.include_router(make_search_my_organizations_router())
+    # An organization's images (docs/plans/12-file-storage.md, Step 8); the upload route takes its
+    # own, larger body limit (Decision 36).
+    router.include_router(make_organization_images_router(upload_max_body_bytes=image_upload_max_body_bytes))
+    # An organization's documents (Step 9), whose upload route takes the document limit.
+    router.include_router(make_organization_documents_router(upload_max_body_bytes=document_upload_max_body_bytes))
     return router

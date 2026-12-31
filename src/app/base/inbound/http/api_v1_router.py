@@ -7,9 +7,22 @@ from app.base.inbound.http.errors.openapi_responses import SERVER_ERROR_RESPONSE
 from app.base.inbound.http.users.router import make_users_router
 
 
-def make_v1_router(*, cookie_name: str, module_routers: Sequence[APIRouter]) -> APIRouter:
+def make_v1_router(
+    *,
+    cookie_name: str,
+    module_routers: Sequence[APIRouter],
+    # The upload routes' body limits (docs/plans/12-file-storage.md, Decision 29).
+    document_upload_max_body_bytes: int,
+    image_upload_max_body_bytes: int,
+) -> APIRouter:
     router = APIRouter(prefix="/api/v1", responses=SERVER_ERROR_RESPONSES)
-    router.include_router(make_account_router(cookie_name=cookie_name))
+    router.include_router(
+        make_account_router(
+            cookie_name=cookie_name,
+            document_upload_max_body_bytes=document_upload_max_body_bytes,
+            image_upload_max_body_bytes=image_upload_max_body_bytes,
+        )
+    )
     router.include_router(make_users_router(cookie_name=cookie_name))
     # The modules' private routers (docs/plans/16-modular-monolith.md, "The registry"):
     # base's inbound may not import a module (unit-order), so the composition root

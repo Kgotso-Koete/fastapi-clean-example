@@ -2,6 +2,7 @@ from collections.abc import Iterable, Sequence
 
 from dishka import Provider, Scope, provide
 
+from app.base.core.common.events.handlers.delete_account_files import DeleteAccountFiles
 from app.base.main.ioc.outbound import HasherThreadPoolProvider, PersistenceSqlaProvider
 from app.base.main.ioc.search import SearchBackendProvider
 from app.base.main.modules import UNITS, Unit, check_needs, collect_providers
@@ -36,6 +37,11 @@ class WorkerProvider(Provider):
     # REQUEST-scoped because it depends on the REQUEST-scoped AsyncSession
     # from PersistenceSqlaProvider below.
     outbox_repository = provide(SqlaOutboxRepository, scope=Scope.REQUEST)
+
+    # A deleted account's files, when Celery is on (docs/plans/12-file-storage.md, Step 10;
+    # Decision 18). FileStorage comes from shared's SharedStorageProvider, which shared lists for
+    # the worker too.
+    delete_account_files = provide(DeleteAccountFiles, scope=Scope.REQUEST)
 
 
 def get_worker_providers(units: Sequence[Unit] = UNITS) -> Iterable[Provider]:

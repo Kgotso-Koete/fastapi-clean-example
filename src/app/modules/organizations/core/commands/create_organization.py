@@ -10,6 +10,7 @@ from app.base.core.common.authorization.current_user_service import CurrentUserS
 from app.base.core.common.events.domain_event import DomainEvent
 from app.base.core.common.ports.event_dispatcher import EventDispatcher
 from app.base.core.common.value_objects.description import Description
+from app.modules.organizations.core.commands.organization_image_response import OrganizationImageResponse
 from app.modules.organizations.core.commands.ports.organization_repository import OrganizationRepository
 from app.modules.organizations.core.common.entities.organization import Organization
 from app.modules.organizations.core.common.entities.organization_membership import (
@@ -37,6 +38,9 @@ class CreateOrganizationResponse(TypedDict):
     name: str
     description: str
     created_at: datetime
+    # Every answer that returns an organization carries its images (docs/plans/12-file-storage.md,
+    # Decisions 26 and 38); a new organization has none yet, so this is always [].
+    images: list[OrganizationImageResponse]
 
 
 class CreateOrganization:
@@ -111,4 +115,5 @@ class CreateOrganization:
             name=organization.name.value,
             description=organization.description.value,
             created_at=now.value,
+            images=[],
         )

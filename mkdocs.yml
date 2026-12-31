@@ -75,6 +75,7 @@ nav:
       - Observability (Prometheus, Grafana, Loki): content/infrastructure-services/observability.md
       - Email (SMTP): content/infrastructure-services/email.md
       - Search (Postgres / Elasticsearch): content/infrastructure-services/search.md
+      - File Storage (Disk / AWS S3 / Cloudflare R2): content/infrastructure-services/file-storage.md
   - Configuration:
       - Settings System (pydantic-settings): content/configuration/settings-system.md
       - Environment Variables (.env / .secrets): content/configuration/environment-variables.md

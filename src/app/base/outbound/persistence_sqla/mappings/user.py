@@ -1,15 +1,18 @@
 from enum import StrEnum
 
 from sqlalchemy import UUID, Boolean, Column, DateTime, Enum, LargeBinary, String, Table
-from sqlalchemy.orm import composite
+from sqlalchemy.ext.orderinglist import ordering_list
+from sqlalchemy.orm import composite, relationship
 
 from app.base.core.common.entities.types_ import UserRole
 from app.base.core.common.entities.user import User
+from app.base.core.common.entities.user_image import UserImage
 from app.base.core.common.value_objects.email import Email
 from app.base.core.common.value_objects.phone_number import PhoneNumber
 from app.base.core.common.value_objects.username import Username
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
 from app.base.outbound.persistence_sqla.mappings.composite.description import nullable_description
+from app.base.outbound.persistence_sqla.mappings.user_image import user_images_table
 from app.base.outbound.persistence_sqla.registry import mapper_registry
 
 
@@ -63,6 +66,21 @@ def map_users_table() -> None:
             # A factory instead of the Description class, so NULL loads as
             # None; see mappings/composite/description.py.
             "description": composite(nullable_description, users_table.c.description),
+            # The user's images, the rows of user_images in position order
+            # (docs/plans/12-file-storage.md, Decision 26; the exception in AGENTS.md
+            # Clause 10.2). Loaded with every user in one extra query (select-in loading), the
+            # cost Decision 26 accepted; ordering_list writes each image's place in the
+            # list into its position; an image taken out of the list loses its row
+            # (delete-orphan); a deleted account's rows go by the database's ON DELETE
+            # CASCADE (passive_deletes).
+            "images": relationship(
+                UserImage,
+                order_by=user_images_table.c.position,
+                collection_class=ordering_list("_position"),
+                lazy="selectin",
+                cascade="all, delete-orphan",
+                passive_deletes=True,
+            ),
         },
         column_prefix="__",
     )

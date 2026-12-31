@@ -20,6 +20,7 @@ from app.base.core.commands.ports.search_index_rebuilder import SearchIndexRebui
 from app.base.core.common.events.domain_event import DomainEvent
 from app.base.core.common.ports.account_deletion_participant import AccountDeletionParticipant
 from app.base.core.common.ports.event_handler import EventHandler
+from app.modules.organizations.core.common.events.handlers.delete_organization_files import DeleteOrganizationFiles
 from app.modules.organizations.core.common.events.handlers.email_membership_export import EmailMembershipExport
 from app.modules.organizations.core.common.events.handlers.sync_organization_search_index import (
     SyncOrganizationSearchIndex,
@@ -46,6 +47,12 @@ from app.modules.organizations.outbound.adapters.sqla_account_deletion_participa
     SqlaAccountDeletionParticipant,
 )
 from app.modules.organizations.outbound.persistence_sqla.mappings.organization import map_organizations_table
+from app.modules.organizations.outbound.persistence_sqla.mappings.organization_document import (
+    map_organization_documents_table,
+)
+from app.modules.organizations.outbound.persistence_sqla.mappings.organization_image import (
+    map_organization_images_table,
+)
 from app.modules.organizations.outbound.persistence_sqla.mappings.organization_membership import (
     map_organization_memberships_table,
 )
@@ -71,7 +78,9 @@ WEB_SUBSCRIPTIONS: Mapping[type[DomainEvent], Sequence[type[EventHandler[Any]]]]
     # and 19). Deleted with its last Owner's account too: base raises that event for it.
     OrganizationCreatedEvent: (SyncOrganizationSearchIndex,),
     OrganizationUpdatedEvent: (SyncOrganizationSearchIndex,),
-    OrganizationDeletedEvent: (SyncOrganizationSearchIndex,),
+    # A deleted organization's files leave storage too (docs/plans/12-file-storage.md, Step 10;
+    # Decision 18), whether DeleteOrganization or its last Owner's account deletion raised it.
+    OrganizationDeletedEvent: (SyncOrganizationSearchIndex, DeleteOrganizationFiles),
 }
 CLI_SUBSCRIPTIONS: Mapping[type[DomainEvent], Sequence[type[EventHandler[Any]]]] = {}
 
@@ -93,9 +102,15 @@ WORKER_PROVIDERS: tuple[type[Provider], ...] = (OrganizationsWorkerProvider,)
 # The last one adds organization search's GIN index to the organizations table
 # (docs/plans/11-search.md, Step 5).
 TABLE_MAPPINGS: tuple[Callable[[], None], ...] = (
+    # An organization's images (docs/plans/12-file-storage.md, Step 8), mapped before the
+    # organizations table whose `images` link loads them.
+    map_organization_images_table,
     map_organizations_table,
     map_organization_memberships_table,
     map_organization_search_index,
+    # An organization's documents (docs/plans/12-file-storage.md, Step 9): a table of their own,
+    # pointed at by the organization's id.
+    map_organization_documents_table,
 )
 
 # Its development-data seed functions (main/seed.py), which scripts/seed_db.py
@@ -118,8 +133,18 @@ SEARCH_INDEX_REBUILDERS: tuple[type[SearchIndexRebuilder], ...] = (Elasticsearch
 # session cookie (APIKeyCookie, which also puts the cookie security scheme in
 # the OpenAPI document), so the router takes the cookie's name. The routes
 # live in this module's inbound/http/private_api/.
-def make_web_routers(*, cookie_name: str) -> Sequence[APIRouter]:
-    return (make_organizations_router(cookie_name=cookie_name),)
+# The image and document upload routes take their own body limits (docs/plans/12-file-storage.md,
+# Decision 36).
+def make_web_routers(
+    *, cookie_name: str, document_upload_max_body_bytes: int, image_upload_max_body_bytes: int
+) -> Sequence[APIRouter]:
+    return (
+        make_organizations_router(
+            cookie_name=cookie_name,
+            document_upload_max_body_bytes=document_upload_max_body_bytes,
+            image_upload_max_body_bytes=image_upload_max_body_bytes,
+        ),
+    )
 
 
 # Its public routers, under /public/v1 in the public API: the two read-only

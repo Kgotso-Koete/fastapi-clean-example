@@ -1,4 +1,6 @@
+from collections.abc import Sequence
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import ColumnElement, Select, Table, func, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -23,14 +25,19 @@ from app.modules.organizations.core.queries.ports.organization_reader import (
     OrganizationMemberQm,
     OrganizationQm,
     OrganizationReader,
+    StoredOrganizationImageQm,
 )
 from app.modules.organizations.outbound.persistence_sqla.mappings.organization import organizations_table
+from app.modules.organizations.outbound.persistence_sqla.mappings.organization_image import (
+    organization_images_table,
+)
 from app.modules.organizations.outbound.persistence_sqla.mappings.organization_membership import (
     organization_memberships_table,
 )
 
 _organizations = organizations_table
 _memberships = organization_memberships_table
+_images = organization_images_table
 
 
 def _order_by(table: Table, sorting: SortingParams) -> tuple[ColumnElement[Any], ColumnElement[Any]]:
@@ -121,6 +128,9 @@ class SqlaOrganizationReader(OrganizationReader, MembershipExportReader):
                     role=row.role,
                     member_count=row.member_count,
                     created_at=row.created_at,
+                    # Filled by the query use case from images_for (docs/plans/12-file-storage.md,
+                    # Decision 38).
+                    images=[],
                 )
                 for row in rows
             ],
@@ -303,3 +313,36 @@ class SqlaOrganizationReader(OrganizationReader, MembershipExportReader):
             )
             for row in rows
         ]
+
+    async def images_for(self, organization_ids: Sequence[UUID]) -> dict[UUID, list[StoredOrganizationImageQm]]:
+        # One query for a whole page of organizations (docs/plans/12-file-storage.md, Decision 38),
+        # never one per organization. An empty page asks nothing.
+        if not organization_ids:
+            return {}
+        stmt = (
+            select(_images)
+            .where(_images.c.organization_id.in_(organization_ids))
+            .order_by(_images.c.organization_id, _images.c.position)
+        )
+        try:
+            rows = (await self._session.execute(stmt)).all()
+        except SQLAlchemyError as e:
+            raise ReaderError from e
+        # Rows come in position order within each organization, so appending keeps each list's order.
+        images: dict[UUID, list[StoredOrganizationImageQm]] = {}
+        for row in rows:
+            images.setdefault(row.organization_id, []).append(
+                StoredOrganizationImageQm(
+                    id=row.id,
+                    storage_key=row.storage_key,
+                    filename=row.filename,
+                    content_type=row.content_type,
+                    size_bytes=row.size_bytes,
+                    sha256=row.sha256,
+                    width=row.width,
+                    height=row.height,
+                    position=row.position,
+                    created_at=row.created_at,
+                )
+            )
+        return images

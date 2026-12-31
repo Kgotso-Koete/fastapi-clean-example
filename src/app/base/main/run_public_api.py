@@ -24,6 +24,7 @@ from app.base.main.config.loader import (
     load_redis_settings,
     load_security_headers_settings,
     load_sqla_settings,
+    load_storage_settings,
 )
 from app.base.main.config.production_safety import check_production_safety_from_environment
 from app.base.main.config.settings import (
@@ -39,7 +40,13 @@ from app.base.main.config.settings import (
 )
 from app.base.main.ioc.public_api import get_public_api_providers
 from app.base.main.modules import UNITS, Unit, collect_routers, collect_table_mappings
-from app.base.main.run import make_app, make_lifespan
+from app.base.main.run import (
+    document_upload_max_body_bytes,
+    image_upload_max_body_bytes,
+    make_app,
+    make_lifespan,
+)
+from app.shared.main.config.settings import StorageSettings
 
 
 def make_public_api_app(
@@ -55,8 +62,13 @@ def make_public_api_app(
     # (docs/plans/17-security.md, Decisions 61 and 62).
     rate_limit_settings: RateLimitSettings | None = None,
     redis_settings: RedisSettings | None = None,
+    # Where stored files' links point (docs/plans/12-file-storage.md, Decision 34): the profile
+    # shows the user's picture.
+    storage_settings: StorageSettings | None = None,
 ) -> FastAPI:
     """Pass providers to override existing ones for testing."""
+    if storage_settings is None:
+        storage_settings = load_storage_settings()
     if rate_limit_settings is None:
         rate_limit_settings = load_rate_limit_settings()
     if redis_settings is None:
@@ -82,6 +94,11 @@ def make_public_api_app(
         lifespan=make_lifespan(  # reused, unmodified, from main/run.py
             table_mappings=collect_table_mappings(unit.TABLE_MAPPINGS for unit in units),
         ),
+        # Every /public route's body limit, plan 17's RATE_LIMIT_MAX_BODY_BYTES
+        # (docs/plans/12-file-storage.md, Decisions 28 and 29): the private app's front door now lets
+        # in an upload's larger body, and no /public route takes one. Mounted inside the private
+        # app's middlewares, so a 413 from here still gets the app's error shape.
+        max_body_size=rate_limit_settings.MAX_BODY_BYTES if rate_limit_settings.BODY_SIZE_ENABLED else None,
     )
     container = make_async_container(
         # The same units as its routers below, so a unit's public routes and
@@ -95,6 +112,7 @@ def make_public_api_app(
             ApiKeySettings: api_key_settings,
             RateLimitSettings: rate_limit_settings,
             RedisSettings: redis_settings,
+            StorageSettings: storage_settings,
         },
     )
     setup_dishka(container, app)
@@ -144,6 +162,12 @@ def make_app_with_public_api(
     if rate_limit_settings is None:
         rate_limit_settings = load_rate_limit_settings()
         make_app_kwargs["rate_limit_settings"] = rate_limit_settings
+    # The same for the storage settings, needed below for the largest upload (docs/plans/
+    # 12-file-storage.md, Decision 29).
+    storage_settings: StorageSettings | None = make_app_kwargs.get("storage_settings")
+    if storage_settings is None:
+        storage_settings = load_storage_settings()
+        make_app_kwargs["storage_settings"] = storage_settings
     if security_headers_settings is None:
         security_headers_settings = load_security_headers_settings()
     if metrics_settings is None:
@@ -151,7 +175,7 @@ def make_app_with_public_api(
     app = make_app(*di_providers, **make_app_kwargs)
     # The same rate-limit settings as the private app's, so the HTTP login and the public API's
     # route that issues a key count under the same rules (docs/plans/17-security.md, Decision 61).
-    public_app = make_public_api_app(rate_limit_settings=rate_limit_settings)
+    public_app = make_public_api_app(rate_limit_settings=rate_limit_settings, storage_settings=storage_settings)
     app.mount("/public", public_app)
 
     # Starlette's Mount does not forward the ASGI `lifespan` protocol to a
@@ -174,6 +198,13 @@ def make_app_with_public_api(
         rate_limit_settings=rate_limit_settings,
         security_headers_settings=security_headers_settings,
         metrics_settings=metrics_settings,
+        # The largest body any route takes (docs/plans/12-file-storage.md, Decisions 2 and 29): the
+        # front door's limit. Every other route keeps RATE_LIMIT_MAX_BODY_BYTES, set on the app.
+        largest_body_bytes=max(
+            rate_limit_settings.MAX_BODY_BYTES,
+            document_upload_max_body_bytes(storage_settings),
+            image_upload_max_body_bytes(storage_settings),
+        ),
     )
     return app
 
@@ -185,6 +216,7 @@ def _add_protective_middlewares(
     rate_limit_settings: RateLimitSettings,
     security_headers_settings: SecurityHeadersSettings,
     metrics_settings: MetricsSettings,
+    largest_body_bytes: int,
 ) -> None:
     """
     The protections in front of the whole app, the private one and /public alike, in the order they
@@ -209,8 +241,11 @@ def _add_protective_middlewares(
     # usual error shape, before it's read into memory, on the private app and on /public alike.
     # Added before the request limits, so it runs just after them: a request refused for its size
     # has still been counted.
+    # Since docs/plans/12-file-storage.md (Decisions 28 and 29), this front door lets in the largest
+    # body any route takes, an upload's; each route's own limit, 1 MiB for all but an upload, is set
+    # on the app and its routes, and this middleware still gives every 413 the app's error shape.
     if rate_limit_settings.BODY_SIZE_ENABLED:
-        app.add_middleware(BodySizeLimitMiddleware, max_body_size=rate_limit_settings.MAX_BODY_BYTES)
+        app.add_middleware(BodySizeLimitMiddleware, max_body_size=largest_body_bytes)
 
     # The request limits (docs/plans/17-security.md, Step 1g; Decision 37), like nginx's
     # `limit_req` on the whole server: every request but the health probes, on the private app and

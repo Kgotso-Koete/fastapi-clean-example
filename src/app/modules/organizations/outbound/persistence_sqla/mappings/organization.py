@@ -1,11 +1,16 @@
 from sqlalchemy import UUID, Column, DateTime, ForeignKey, String, Table
-from sqlalchemy.orm import composite
+from sqlalchemy.ext.orderinglist import ordering_list
+from sqlalchemy.orm import composite, relationship
 
 from app.base.core.common.value_objects.description import Description
 from app.base.core.common.value_objects.utc_datetime import UtcDatetime
 from app.base.outbound.persistence_sqla.registry import mapper_registry
 from app.modules.organizations.core.common.entities.organization import Organization
+from app.modules.organizations.core.common.entities.organization_image import OrganizationImage
 from app.modules.organizations.core.common.value_objects.organization_name import OrganizationName
+from app.modules.organizations.outbound.persistence_sqla.mappings.organization_image import (
+    organization_images_table,
+)
 
 organizations_table = Table(
     "organizations",
@@ -44,6 +49,24 @@ def map_organizations_table() -> None:
             # Non-nullable, so composite() is safe here -- same as
             # ApiKey.created_at.
             "_created_at": composite(UtcDatetime, organizations_table.c.created_at),
+            # The organization's images, the rows of organization_images in position order
+            # (docs/plans/12-file-storage.md, Decision 26), as base's users mapping loads a user's.
+            # Loaded with every organization in one extra query (select-in loading); ordering_list writes each
+            # image's place in the list into its position, so a reorder or a deleted logo renumbers
+            # the rest; an image taken out of the list loses its row (delete-orphan); a deleted
+            # organization's rows go by the database's ON DELETE CASCADE (passive_deletes).
+            # reorder_on_append: reorder_images gives the organization a new list, and SQLAlchemy
+            # appends the images it already had to it; without this, ordering_list keeps each one's
+            # old position, and the new order is never saved. A load appends in position order, so
+            # it changes nothing.
+            "images": relationship(
+                OrganizationImage,
+                order_by=organization_images_table.c.position,
+                collection_class=ordering_list("_position", reorder_on_append=True),
+                lazy="selectin",
+                cascade="all, delete-orphan",
+                passive_deletes=True,
+            ),
         },
         column_prefix="__",
     )

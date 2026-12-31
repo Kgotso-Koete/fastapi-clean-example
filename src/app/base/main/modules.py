@@ -24,6 +24,7 @@ from app.base.core.commands.ports.search_index_rebuilder import SearchIndexRebui
 from app.base.core.common.entities.types_ import UserId
 from app.base.core.common.events.account_deleted import AccountDeletedEvent
 from app.base.core.common.events.domain_event import DomainEvent
+from app.base.core.common.events.handlers.delete_account_files import DeleteAccountFiles
 from app.base.core.common.events.handlers.sync_account_search_index import SyncAccountSearchIndex
 from app.base.core.common.events.user_profile_updated import UserProfileUpdatedEvent
 from app.base.core.common.events.user_registered import UserRegisteredEvent
@@ -119,7 +120,16 @@ class Unit(Protocol):
     # function rather than a constant: each router needs the session cookie's
     # name, which comes from the web app's settings at start-up. Empty when it
     # serves no private routes.
-    def make_web_routers(self, *, cookie_name: str) -> Sequence[APIRouter]: ...
+    # The two upload limits are the body limits of a unit's upload routes, the largest file plus
+    # the form's room (docs/plans/12-file-storage.md, Decision 36); a unit with no upload route
+    # ignores them.
+    def make_web_routers(
+        self,
+        *,
+        cookie_name: str,
+        document_upload_max_body_bytes: int,
+        image_upload_max_body_bytes: int,
+    ) -> Sequence[APIRouter]: ...
 
     # Its routers in the public API, under /public/v1, in include order. No
     # cookie name: the public API never uses the session cookie, and each of its
@@ -145,7 +155,9 @@ BASE_NEEDS: tuple[str, ...] = ("shared",)
 BASE_WEB_SUBSCRIPTIONS: Subscriptions = {
     UserRegisteredEvent: (SyncAccountSearchIndex,),
     UserProfileUpdatedEvent: (SyncAccountSearchIndex,),
-    AccountDeletedEvent: (SyncAccountSearchIndex,),
+    # A deleted account's files leave storage too (docs/plans/12-file-storage.md, Step 10;
+    # Decision 18).
+    AccountDeletedEvent: (SyncAccountSearchIndex, DeleteAccountFiles),
 }
 BASE_CLI_SUBSCRIPTIONS: Subscriptions = {
     UserRegisteredEvent: (SyncAccountSearchIndex,),
